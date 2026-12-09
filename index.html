@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>TeleAuto PRO - ระบบบอทยิงโพสต์อัตโนมัติ</title>
 
     <!-- Favicon & App Icons -->
@@ -20,6 +20,7 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://teleautopro.com/images/banner-share.png">
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root {
@@ -61,6 +62,15 @@
             display: flex;
             position: relative;
             transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        body.is-tg-miniapp {
+            min-height: var(--tg-viewport-stable-height, 100vh);
+            overscroll-behavior-y: none;
+        }
+
+        body.is-tg-miniapp .mobile-header-bar {
+            padding-top: calc(10px + env(safe-area-inset-top, 0px));
         }
 
         .global-watermark {
@@ -135,17 +145,199 @@
             width: 100%;
             border-radius: 24px;
             overflow: hidden;
-            margin-bottom: 18px;
-            border: 1.5px solid rgba(168, 85, 247, 0.35);
-            box-shadow: 0 16px 34px -10px rgba(147, 51, 234, 0.32);
+            margin-bottom: 22px;
+            border: 1.5px solid rgba(168, 85, 247, 0.38);
+            box-shadow: 0 18px 36px -10px rgba(147, 51, 234, 0.34);
             background: #1e1b4b;
+            position: relative;
+            z-index: 10;
+            user-select: none;
         }
 
-        .hero-visual-banner img {
+        .hero-slider-viewport {
             width: 100%;
-            height: auto;
+            overflow: hidden;
+            position: relative;
+            aspect-ratio: 16 / 9;
+            max-height: 440px;
+            background: linear-gradient(135deg, #241653 0%, #5b248c 55%, #e29b68 100%);
+        }
+
+        .hero-slider-track {
+            display: flex;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
+        }
+
+        .hero-slide {
+            min-width: 100%;
+            width: 100%;
+            height: 100%;
+            position: relative;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .hero-slide img {
+            width: 100%;
+            height: 100%;
             display: block;
             object-fit: cover;
+        }
+
+        .hero-slide.slide-contain {
+            background: linear-gradient(135deg, #381b75 0%, #6b2fa0 55%, #e6a36b 100%);
+        }
+
+        .hero-slide.slide-contain img {
+            object-fit: contain;
+        }
+
+        .hero-slide-promo {
+            width: 100%;
+            height: 100%;
+            padding: clamp(14px, 3.2vw, 38px) clamp(18px, 5vw, 56px);
+            background: radial-gradient(circle at 85% 20%, rgba(250, 204, 21, 0.28), transparent 45%),
+                        radial-gradient(circle at 15% 85%, rgba(236, 72, 153, 0.35), transparent 50%),
+                        linear-gradient(135deg, #1e1042 0%, #4c1d95 52%, #9333ea 100%);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: flex-start;
+            gap: clamp(6px, 1.4vw, 14px);
+            text-align: left;
+        }
+
+        .hero-slide-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(250, 204, 21, 0.18);
+            border: 1px solid rgba(250, 204, 21, 0.55);
+            color: #fef08a;
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: clamp(10px, 1.4vw, 12.5px);
+            font-weight: 800;
+            letter-spacing: 0.3px;
+        }
+
+        .hero-slide-title {
+            font-size: clamp(16px, 3vw, 34px);
+            font-weight: 800;
+            line-height: 1.22;
+            max-width: 720px;
+            text-shadow: 0 3px 14px rgba(0, 0, 0, 0.35);
+        }
+
+        .hero-slide-title span {
+            color: #fde047;
+        }
+
+        .hero-slide-desc {
+            font-size: clamp(11px, 1.55vw, 15px);
+            color: #e9d5ff;
+            line-height: 1.45;
+            max-width: 640px;
+        }
+
+        .hero-slide-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 2px;
+        }
+
+        .hero-slide-btn-gold {
+            background: linear-gradient(135deg, #facc15, #f59e0b);
+            color: #1e1b4b;
+            border: none;
+            padding: clamp(7px, 1.1vw, 11px) clamp(12px, 1.8vw, 18px);
+            border-radius: 12px;
+            font-size: clamp(11px, 1.35vw, 13.5px);
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 6px 18px rgba(245, 158, 11, 0.35);
+        }
+
+        .hero-slide-btn-glass {
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.32);
+            backdrop-filter: blur(6px);
+            padding: clamp(7px, 1.1vw, 11px) clamp(12px, 1.8vw, 18px);
+            border-radius: 12px;
+            font-size: clamp(11px, 1.35vw, 13.5px);
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .hero-slider-arrow {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            background: rgba(15, 23, 42, 0.48);
+            backdrop-filter: blur(6px);
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: 700;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 15;
+            transition: background 0.2s ease, transform 0.18s ease;
+        }
+
+        .hero-slider-arrow:hover {
+            background: rgba(147, 51, 234, 0.85);
+            transform: translateY(-50%) scale(1.06);
+        }
+
+        .hero-slider-arrow.prev { left: 12px; }
+        .hero-slider-arrow.next { right: 12px; }
+
+        .hero-slider-dots {
+            position: absolute;
+            bottom: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            background: rgba(15, 23, 42, 0.45);
+            backdrop-filter: blur(6px);
+            padding: 6px 10px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            z-index: 15;
+        }
+
+        .hero-slider-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            border: none;
+            background: rgba(255, 255, 255, 0.45);
+            cursor: pointer;
+            padding: 0;
+            transition: width 0.28s ease, background 0.28s ease;
+        }
+
+        .hero-slider-dot.active {
+            width: 24px;
+            background: #fde047;
         }
 
         .otp-trust-box {
@@ -374,13 +566,13 @@
         .toast-card { background: var(--card-solid); color: var(--text-main); border: 1.5px solid var(--primary); border-radius: 14px; padding: 12px 14px; box-shadow: 0 14px 30px rgba(0,0,0,0.22); font-size: 12.5px; line-height: 1.45; animation: fadeIn 0.25s ease; }
 
         @media (max-width: 820px) {
-            body { flex-direction: column; padding-bottom: 84px; }
+            body { flex-direction: column; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
             .tutorial-layout { grid-template-columns: 1fr; gap: 14px; }
             .tut-mobile-pills { display: grid; }
             .tut-step-cards { display: none; }
             .tut-player-box { padding: 14px; border-radius: 22px; }
             .tut-screen { min-height: 255px; padding: 14px 12px; }
-            .sidebar { position: fixed; bottom: 0; left: 0; right: 0; width: 100%; height: 68px; padding: 4px 2px; border-right: none; border-top: 1px solid var(--border-strong); box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15); z-index: 900; flex-direction: row; align-items: center; }
+            .sidebar { position: fixed; bottom: 0; left: 0; right: 0; width: 100%; height: calc(68px + env(safe-area-inset-bottom, 0px)); padding: 4px 2px calc(4px + env(safe-area-inset-bottom, 0px)); border-right: none; border-top: 1px solid var(--border-strong); box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15); z-index: 900; flex-direction: row; align-items: center; }
             .sidebar > div:first-child { width: 100%; }
             .brand-box, .sidebar-bottom, .nav-desktop-label, .badge-counter { display: none !important; }
             .nav-list { flex-direction: row; justify-content: space-around; align-items: center; width: 100%; gap: 0px; }
@@ -398,6 +590,13 @@
             .autoloop-card { flex-direction: column; align-items: stretch; }
             .autoloop-controls { flex-direction: column; align-items: stretch; }
             .hero-visual-banner { border-radius: 18px; margin-bottom: 14px; }
+            .hero-slider-arrow { width: 30px; height: 30px; font-size: 16px; }
+            .hero-slider-arrow.prev { left: 8px; }
+            .hero-slider-arrow.next { right: 8px; }
+            .hero-slider-dots { bottom: 8px; padding: 4px 8px; gap: 5px; }
+            .hero-slider-dot { width: 6px; height: 6px; }
+            .hero-slider-dot.active { width: 18px; }
+            .hero-slide-desc { display: none; }
             .promo-banner { padding: 22px 18px; border-radius: 20px; margin-bottom: 16px; }
             .promo-banner h2 { font-size: 19px !important; line-height: 1.35; }
             .banner-gift { display: none; }
@@ -639,6 +838,45 @@
 
     <!-- 3. MAIN DASHBOARD CONTENT -->
     <main class="main-view">
+        <!-- HERO BANNER SLIDER ด้านบนสุดของหน้าเว็บ (สไลด์อัตโนมัติ + ปัดนิ้วได้) -->
+        <section id="sec-hero-banner" class="hero-visual-banner" onmouseenter="pauseHeroSlider()" onmouseleave="resumeHeroSlider()">
+            <div class="hero-slider-viewport" id="heroSliderViewport">
+                <div class="hero-slider-track" id="heroSliderTrack">
+                    <!-- สไลด์ที่ 1: แบนเนอร์หลัก -->
+                    <div class="hero-slide">
+                        <img src="/images/banner-hero.png" alt="TeleAuto PRO - บอทยิงโพสต์ออโต้ 24 ชม." loading="eager">
+                    </div>
+
+                    <!-- สไลด์ที่ 2: แบนเนอร์สรุปจุดเด่น & ทดลองใช้ฟรี -->
+                    <div class="hero-slide slide-contain">
+                        <img src="/images/banner-share.png" alt="TeleAuto PRO - สุ่มสลับโพสต์ 3-5 โพสต์ ป้องกันแบน" loading="lazy">
+                    </div>
+
+                    <!-- สไลด์ที่ 3: โปรโมชัน & อัปเดต Human Stealth V2 (กดปุ่มได้จริง) -->
+                    <div class="hero-slide">
+                        <div class="hero-slide-promo">
+                            <span class="hero-slide-badge">🥷 อัปเดตใหม่ • HUMAN STEALTH V2</span>
+                            <h2 class="hero-slide-title">ยิงโพสต์เนียนเหมือนคนจริง<br><span>สุ่มเวลาระฆังคว่ำ + พักเบรก + ตัดกลุ่มเสียอัตโนมัติ</span></h2>
+                            <p class="hero-slide-desc">จำลองสถานะกำลังพิมพ์ก่อนส่ง สลับลำดับกลุ่มทุกรอบ ซ่อนป้าย Forward และแก้ FloodWait อัตโนมัติ ทดลองใช้ฟรี 1 วันเต็ม!</p>
+                            <div class="hero-slide-actions">
+                                <button type="button" class="hero-slide-btn-gold" onclick="openSellerTelegram('ขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.)')">🎁 ขอทดลองฟรี 1 วัน (@huimin168)</button>
+                                <button type="button" class="hero-slide-btn-glass" onclick="switchPage('tutorial')">🎬 ดูวิธีใช้ 4 ขั้นตอน</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="button" class="hero-slider-arrow prev" onclick="moveHeroSlide(-1)" aria-label="สไลด์ก่อนหน้า">‹</button>
+                <button type="button" class="hero-slider-arrow next" onclick="moveHeroSlide(1)" aria-label="สไลด์ถัดไป">›</button>
+
+                <div class="hero-slider-dots" id="heroSliderDots">
+                    <button type="button" class="hero-slider-dot active" onclick="goToHeroSlide(0)" aria-label="สไลด์ 1"></button>
+                    <button type="button" class="hero-slider-dot" onclick="goToHeroSlide(1)" aria-label="สไลด์ 2"></button>
+                    <button type="button" class="hero-slider-dot" onclick="goToHeroSlide(2)" aria-label="สไลด์ 3"></button>
+                </div>
+            </div>
+        </section>
+
         <header class="top-bar">
             <div class="user-status-wrap">
                 <div class="user-tag">
@@ -722,13 +960,8 @@
             </div>
         </div>
 
-        <!-- HERO BANNER + PROMO CTA -->
-        <section id="sec-banner">
-            <div class="hero-visual-banner">
-                <img src="/images/banner-hero.png" alt="TeleAuto PRO - บอทยิงโพสต์ออโต้ 24 ชม." loading="eager">
-            </div>
-
-            <div class="promo-banner">
+        <!-- PROMO CTA BANNER -->
+        <section id="sec-banner" class="promo-banner">
             <div class="banner-pill">👑 EXCLUSIVE TRIAL — รอแอดมินอนุมัติสิทธิ์</div>
             <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 8px;">ทดลองใช้ฟรี 1 วัน (24 ชม.)! สมัครแล้วรอแอดมินอนุมัติสิทธิ์ใช้งาน</h2>
             <p style="font-size: 13px; opacity: 0.95; max-width: 580px; line-height: 1.6;">
@@ -739,10 +972,9 @@
                 <button onclick="switchPage('tutorial')" class="banner-cta-btn" style="background: #fef08a; color: #854d0e;">🎬 ดูวิดีโอสอนใช้งาน 4 ขั้นตอน</button>
                 <button onclick="switchPage('pricing')" class="banner-cta-btn" style="background: rgba(255,255,255,0.22); color: #ffffff; backdrop-filter: blur(6px);">💎 ดูแพ็กเกจราคาทั้งหมด</button>
             </div>
-                <div class="banner-gift">
-                    <div>👑</div>
-                    <span style="font-size: 11px; font-weight: 800; line-height: 1.2; margin-top: 4px;">ฟรี 1 วัน<br>24 ชม.</span>
-                </div>
+            <div class="banner-gift">
+                <div>👑</div>
+                <span style="font-size: 11px; font-weight: 800; line-height: 1.2; margin-top: 4px;">ฟรี 1 วัน<br>24 ชม.</span>
             </div>
         </section>
 
@@ -1126,12 +1358,99 @@
         let tutTimers = [];
         let currentTutStep = 0;
 
+        // ================= TELEGRAM MINI APP BRIDGE =================
+        function getTgWebApp() {
+            const tg = window.Telegram && window.Telegram.WebApp;
+            if (!tg) return null;
+            const hasSession = Boolean(tg.initData && tg.initData.length > 0);
+            const hasPlatform = Boolean(tg.platform && tg.platform !== 'unknown');
+            return (hasSession || hasPlatform) ? tg : null;
+        }
+
+        function tgHaptic(style = 'light') {
+            try {
+                const tg = getTgWebApp();
+                if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.impactOccurred === 'function') {
+                    tg.HapticFeedback.impactOccurred(style);
+                }
+            } catch (e) {}
+        }
+
+        function syncTelegramThemeColors(isDark) {
+            try {
+                const tg = getTgWebApp();
+                if (!tg) return;
+                const headerHex = isDark ? '#090d16' : '#ffffff';
+                const bgHex = isDark ? '#090d16' : '#f8fafc';
+                const bottomHex = isDark ? '#111827' : '#ffffff';
+                if (typeof tg.setHeaderColor === 'function') tg.setHeaderColor(headerHex);
+                if (typeof tg.setBackgroundColor === 'function') tg.setBackgroundColor(bgHex);
+                if (typeof tg.setBottomBarColor === 'function') tg.setBottomBarColor(bottomHex);
+            } catch (e) {}
+        }
+
+        function updateTelegramBackButton(page) {
+            try {
+                const tg = getTgWebApp();
+                if (!tg || !tg.BackButton) return;
+                if (page && page !== 'dashboard') tg.BackButton.show();
+                else tg.BackButton.hide();
+            } catch (e) {}
+        }
+
+        function initTelegramMiniApp() {
+            const tg = getTgWebApp();
+            if (!tg) return;
+            try {
+                document.body.classList.add('is-tg-miniapp');
+                tg.ready();
+                tg.expand();
+                if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
+
+                if (!localStorage.getItem('teleauto_theme') && tg.colorScheme) {
+                    const isDark = tg.colorScheme === 'dark';
+                    document.body.classList.toggle('dark-theme', isDark);
+                    updateThemeButtons(isDark);
+                }
+                syncTelegramThemeColors(document.body.classList.contains('dark-theme'));
+
+                if (typeof tg.onEvent === 'function') {
+                    tg.onEvent('themeChanged', () => {
+                        if (!localStorage.getItem('teleauto_theme')) {
+                            const isDark = tg.colorScheme === 'dark';
+                            document.body.classList.toggle('dark-theme', isDark);
+                            updateThemeButtons(isDark);
+                            syncTelegramThemeColors(isDark);
+                        }
+                    });
+                }
+
+                if (tg.BackButton && typeof tg.BackButton.onClick === 'function') {
+                    tg.BackButton.onClick(() => {
+                        tgHaptic('light');
+                        switchPage('dashboard');
+                    });
+                    tg.BackButton.hide();
+                }
+            } catch (e) {
+                console.warn('Telegram Mini App init warning:', e);
+            }
+        }
+
         function openSellerTelegram(packageName) {
+            tgHaptic('light');
             const uname = currentUser && currentUser.email ? currentUser.email.split('@')[0] : '';
             const msgText = uname ? `สวัสดีครับ สนใจ${packageName} (Username: ${uname})` : `สวัสดีครับ สนใจ${packageName}`;
             const encodedText = encodeURIComponent(msgText);
+            const httpsLink = `https://t.me/huimin168?text=${encodedText}`;
+
+            const tg = getTgWebApp();
+            if (tg && typeof tg.openTelegramLink === 'function') {
+                tg.openTelegramLink(httpsLink);
+                return;
+            }
             window.location.href = `tg://resolve?domain=huimin168&text=${encodedText}`;
-            setTimeout(() => window.open(`https://t.me/huimin168?text=${encodedText}`, '_blank'), 600);
+            setTimeout(() => window.open(httpsLink, '_blank'), 600);
         }
 
         function getSavedLoopHours() { return parseInt(localStorage.getItem('teleauto_loop_hours') || '0', 10); }
@@ -1242,9 +1561,12 @@
         }
 
         function applySavedTheme() {
-            const isDark = (localStorage.getItem('teleauto_theme') || 'light') === 'dark';
+            const saved = localStorage.getItem('teleauto_theme');
+            const tg = getTgWebApp();
+            const isDark = saved ? (saved === 'dark') : Boolean(tg && tg.colorScheme === 'dark');
             document.body.classList.toggle('dark-theme', isDark);
             updateThemeButtons(isDark);
+            syncTelegramThemeColors(isDark);
         }
 
         function updateThemeButtons(isDark) {
@@ -1257,9 +1579,11 @@
         }
 
         function toggleTheme() {
+            tgHaptic('light');
             const isDark = document.body.classList.toggle('dark-theme');
             localStorage.setItem('teleauto_theme', isDark ? 'dark' : 'light');
             updateThemeButtons(isDark);
+            syncTelegramThemeColors(isDark);
         }
 
         applySavedTheme();
@@ -1526,16 +1850,19 @@
         }
 
         function switchPage(page) {
+            tgHaptic('light');
+            updateTelegramBackButton(page);
             document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
             const activeBtn = document.getElementById(`nav-${page}`);
             if (activeBtn) activeBtn.classList.add('active');
 
-            ['sec-banner', 'sec-tutorial', 'sec-posts', 'sec-accounts', 'sec-groups', 'sec-queue', 'sec-pricing', 'sec-password', 'sec-admin'].forEach(id => {
+            ['sec-hero-banner', 'sec-banner', 'sec-tutorial', 'sec-posts', 'sec-accounts', 'sec-groups', 'sec-queue', 'sec-pricing', 'sec-password', 'sec-admin'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.style.display = 'none';
             });
 
             if (page === 'dashboard') {
+                document.getElementById('sec-hero-banner').style.display = 'block';
                 document.getElementById('sec-banner').style.display = 'block';
                 document.getElementById('sec-accounts').style.display = 'block';
                 document.getElementById('sec-groups').style.display = 'block';
@@ -1587,6 +1914,14 @@
             document.getElementById('registerOwnerNotice').style.display = isLogin ? 'none' : 'block';
             document.getElementById('authErrorMsg').style.display = 'none';
             document.getElementById('authSubmitBtn').innerText = isLogin ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก (รอแอดมินอนุมัติสิทธิ์)';
+            if (!isLogin) {
+                const tg = getTgWebApp();
+                const emailInput = document.getElementById('authEmail');
+                const tgUname = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.username;
+                if (emailInput && !emailInput.value.trim() && tgUname) {
+                    emailInput.value = tgUname.toLowerCase().replace(/[^a-z0-9._-]/g, '');
+                }
+            }
         }
 
         async function handleAuth(event) {
@@ -2150,6 +2485,7 @@
         }
 
         async function runQueue() {
+            tgHaptic('medium');
             if (!hasActiveLicense) return alert('⚠️ บัญชีของคุณยังไม่ได้รับการอนุมัติแพ็กเกจฟรี กรุณาติดต่อผู้ดูแล @huimin168 เพื่อเปิดสิทธิ์ก่อนจึงจะเริ่มยิงโพสต์ได้ครับ');
             const selectedCount = allGroupsCache.filter(g => g.is_selected === true).length;
             if (selectedCount === 0) {
@@ -2192,6 +2528,7 @@
         }
 
         async function stopQueue() {
+            tgHaptic('medium');
             try {
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/stop`, { method: 'POST', headers });
@@ -2212,7 +2549,79 @@
             } catch (e) { alert(e.message); }
         }
 
-        window.onload = initApp;
+        // ================= HERO BANNER SLIDER =================
+        let heroSlideIndex = 0;
+        let heroSliderTimer = null;
+        let heroSliderPaused = false;
+        let heroTouchStartX = 0;
+        let heroTouchEndX = 0;
+
+        function getHeroSlideCount() {
+            const track = document.getElementById('heroSliderTrack');
+            return track ? track.children.length : 0;
+        }
+
+        function updateHeroSliderUI() {
+            const track = document.getElementById('heroSliderTrack');
+            if (!track) return;
+            track.style.transform = `translateX(-${heroSlideIndex * 100}%)`;
+            document.querySelectorAll('#heroSliderDots .hero-slider-dot').forEach((dot, idx) => {
+                dot.classList.toggle('active', idx === heroSlideIndex);
+            });
+        }
+
+        function goToHeroSlide(index) {
+            const count = getHeroSlideCount();
+            if (count <= 0) return;
+            heroSlideIndex = ((index % count) + count) % count;
+            updateHeroSliderUI();
+            restartHeroSliderTimer();
+        }
+
+        function moveHeroSlide(step) {
+            goToHeroSlide(heroSlideIndex + step);
+        }
+
+        function restartHeroSliderTimer() {
+            if (heroSliderTimer) clearInterval(heroSliderTimer);
+            heroSliderTimer = setInterval(() => {
+                const sec = document.getElementById('sec-hero-banner');
+                if (!heroSliderPaused && sec && sec.style.display !== 'none') {
+                    heroSlideIndex = (heroSlideIndex + 1) % Math.max(1, getHeroSlideCount());
+                    updateHeroSliderUI();
+                }
+            }, 4500);
+        }
+
+        function pauseHeroSlider() { heroSliderPaused = true; }
+        function resumeHeroSlider() { heroSliderPaused = false; }
+
+        function initHeroSlider() {
+            const viewport = document.getElementById('heroSliderViewport');
+            if (viewport && !viewport.dataset.swipeBound) {
+                viewport.dataset.swipeBound = '1';
+                viewport.addEventListener('touchstart', (e) => {
+                    heroTouchStartX = e.changedTouches[0].screenX;
+                    pauseHeroSlider();
+                }, { passive: true });
+                viewport.addEventListener('touchend', (e) => {
+                    heroTouchEndX = e.changedTouches[0].screenX;
+                    const diff = heroTouchStartX - heroTouchEndX;
+                    if (Math.abs(diff) > 40) {
+                        moveHeroSlide(diff > 0 ? 1 : -1);
+                    }
+                    resumeHeroSlider();
+                }, { passive: true });
+            }
+            updateHeroSliderUI();
+            restartHeroSliderTimer();
+        }
+
+        window.onload = () => {
+            initTelegramMiniApp();
+            initHeroSlider();
+            initApp();
+        };
     </script>
 </body>
 </html>
