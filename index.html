@@ -191,6 +191,11 @@
         .autoloop-select { padding: 10px 14px; background: var(--input-bg); color: var(--text-main); border: 1.5px solid var(--primary); border-radius: 12px; font-size: 13px; font-weight: 700; outline: none; cursor: pointer; }
         .autoloop-status-pill { font-size: 12px; font-weight: 700; padding: 8px 12px; border-radius: 12px; background: var(--card-solid); border: 1px solid var(--border-strong); color: var(--text-muted); }
         .autoloop-status-pill.active-loop { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.4); color: #10b981; }
+        .stealth-toggles-row { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px dashed rgba(168, 85, 247, 0.25); }
+        .stealth-toggle-chip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 12px; background: var(--card-solid); border: 1.5px solid var(--border-strong); font-size: 12px; font-weight: 600; color: var(--text-main); cursor: pointer; user-select: none; transition: all 0.2s; }
+        .stealth-toggle-chip:has(input:checked) { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.45); color: #059669; }
+        body.dark-theme .stealth-toggle-chip:has(input:checked) { color: #34d399; }
+        .stealth-toggle-chip input[type="checkbox"] { width: 16px; height: 16px; accent-color: #10b981; cursor: pointer; }
 
         .btn-theme-toggle { background: var(--card-solid); border: 1px solid var(--border-strong); color: var(--text-main); padding: 8px 14px; border-radius: 30px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 
@@ -333,6 +338,11 @@
         .btn-reset-queue { background: #fff1f2; color: #e11d48; border: 1px solid #fecdd3; padding: 10px 14px; border-radius: 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
         body.dark-theme .btn-reset-queue { background: rgba(225, 29, 72, 0.18); color: #fda4af; border-color: rgba(225, 29, 72, 0.35); }
         .btn-danger-outline { background: #fff1f2; color: #e11d48; border: 1px solid #fecdd3; padding: 7px 14px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .btn-uncheck-failed { background: linear-gradient(135deg, #e11d48, #be123c); color: #ffffff; border: none; padding: 10px 14px; border-radius: 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 12px rgba(225, 29, 72, 0.28); }
+        .failed-filter-banner { background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%); border: 1.5px solid #fda4af; border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+        body.dark-theme .failed-filter-banner { background: linear-gradient(135deg, rgba(136, 19, 55, 0.38) 0%, rgba(76, 5, 25, 0.55) 100%); border-color: #be123c; }
+        .btn-uncheck-one { margin-left: 8px; background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        body.dark-theme .btn-uncheck-one { background: rgba(220, 38, 38, 0.25); color: #fca5a5; border-color: rgba(248, 113, 113, 0.4); }
         body.dark-theme .btn-danger-outline { background: rgba(225, 29, 72, 0.18); color: #fda4af; border-color: rgba(225, 29, 72, 0.35); }
 
         .account-item { background: var(--surface-sub); border: 1px solid var(--border-strong); border-radius: 16px; padding: 16px; display: flex; align-items: center; justify-content: space-between; margin-top: 12px; flex-wrap: wrap; gap: 12px; }
@@ -395,7 +405,7 @@
             .banner-cta-btn { width: 100%; padding: 11px; font-size: 13px; }
             .content-card { padding: 18px 16px; border-radius: 18px; margin-bottom: 16px; }
             .card-header h3 { font-size: 16px !important; }
-            .btn-primary, .btn-reset-queue { width: 100%; padding: 11px; text-align: center; }
+            .btn-primary, .btn-reset-queue, .btn-uncheck-failed { width: 100%; padding: 11px; text-align: center; }
             .group-toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
             .group-search-box { grid-column: 1 / -1; width: 100%; }
             .group-toolbar button:first-of-type { grid-column: 1 / -1; }
@@ -622,7 +632,7 @@
 
         <div class="sidebar-bottom">
             <div style="font-size: 12px; color: var(--text-muted);">ระบบสุ่มหน่วงเวลา</div>
-            <div translate="no" class="delay-pill">● 35–85s</div>
+            <div translate="no" id="sidebarDelayPill" class="delay-pill">● 50–125s + พักเบรก</div>
             <p style="font-size: 10px; color: var(--text-muted); margin-top: 8px;">โหมดป้องกันสแปมและบัญชีแบน</p>
         </div>
     </aside>
@@ -662,16 +672,21 @@
             </div>
         </div>
 
-        <!-- กล่องตั้งค่า Smart Anti-Ban: สุ่มสลับโพสต์ + Auto-Loop 24 ชม. -->
+        <!-- กล่องตั้งค่า Smart Anti-Ban V2: Human-Like Stealth + Auto-Loop -->
         <div id="autoLoopControlBox" class="autoloop-card">
             <div class="autoloop-info">
-                <div class="autoloop-badge">🛡️ SMART ANTI-BAN • สุ่มสลับโพสต์ & AUTO-LOOP 24 ชม.</div>
-                <div style="font-size: 14.5px; font-weight: 700;">ตั้งค่าสุ่มสลับข้อความ และรอบวนยิงซ้ำแบบเนียนเหมือนคนโพสต์</div>
+                <div class="autoloop-badge">🥷 HUMAN STEALTH V2 • เนียนเหมือนคนโพสต์จริง</div>
+                <div style="font-size: 14.5px; font-weight: 700;">สุ่มเวลาระฆังคว่ำ + จำลองพิมพ์ก่อนส่ง + พักเบรกเซฟบัญชีอัตโนมัติ</div>
                 <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
-                    บอทจะสุ่มสลับโพสต์จาก Saved Messages ไม่ซ้ำกัน และสุ่มเวลาพัก ±20% ในแต่ละรอบเพื่อลดการตรวจจับสแปมสูงสุด
+                    บอทจะสุ่มสลับโพสต์ สลับลำดับกลุ่ม แสดงสถานะกำลังพิมพ์ก่อนส่ง พักเบรกทุก 5–14 กลุ่ม และคูลดาวน์แก้ FloodWait อัตโนมัติ
                 </div>
             </div>
             <div class="autoloop-controls">
+                <select id="humanModeSelect" class="autoloop-select" onchange="onStealthConfigChange()">
+                    <option value="stealth">🥷 เนียนพิเศษ • แนะนำ (50–125 วิ + พักเบรก)</option>
+                    <option value="balanced">⚡ สมดุล (40–95 วิ + พักเบรก)</option>
+                    <option value="ultra_safe">🛡️ เซฟบัญชีใหม่ (80–170 วิ + พักเบรกถี่)</option>
+                </select>
                 <select id="postRotateSelect" class="autoloop-select" onchange="onPostRotateChange(this.value)">
                     <option value="1">📌 ใช้โพสต์ล่าสุด 1 โพสต์</option>
                     <option value="3">🎲 สุ่มสลับ 3 โพสต์ล่าสุด</option>
@@ -686,6 +701,24 @@
                     <option value="6">🔁 วนยิงซ้ำทุก ~6 ชม. (สุ่มเวลา)</option>
                 </select>
                 <div id="autoLoopStatusPill" class="autoloop-status-pill">สถานะ: ปิดวนลูป</div>
+            </div>
+            <div class="stealth-toggles-row">
+                <label class="stealth-toggle-chip">
+                    <input type="checkbox" id="hideForwardToggle" checked onchange="onStealthConfigChange()">
+                    <span>✨ ซ่อนป้าย Forward (ดูเหมือนโพสต์เอง)</span>
+                </label>
+                <label class="stealth-toggle-chip">
+                    <input type="checkbox" id="shuffleGroupsToggle" checked onchange="onStealthConfigChange()">
+                    <span>🔀 สุ่มสลับลำดับกลุ่มทุกรอบ</span>
+                </label>
+                <label class="stealth-toggle-chip">
+                    <input type="checkbox" id="quietHoursToggle" onchange="onStealthConfigChange()">
+                    <span>🌙 พักช่วงดึกอัตโนมัติ (01:00–07:00 น.)</span>
+                </label>
+                <label class="stealth-toggle-chip">
+                    <input type="checkbox" id="autoSkipBadGroupsToggle" checked onchange="onStealthConfigChange()">
+                    <span>🧹 ติ๊กกลุ่มส่งไม่ได้ออกอัตโนมัติ</span>
+                </label>
             </div>
         </div>
 
@@ -967,6 +1000,7 @@
                     <button onclick="syncTelegramGroups()" class="tool-btn">🔄 ดึงกลุ่มจาก Telegram</button>
                     <button onclick="toggleAllGroups(true)" class="tool-btn">เลือกทั้งหมด</button>
                     <button onclick="toggleAllGroups(false)" class="tool-btn">ยกเลิกทั้งหมด</button>
+                    <button onclick="uncheckFailedGroups()" id="btnGroupsUncheckFailed" class="tool-btn" style="color: #e11d48; border-color: rgba(225, 29, 72, 0.4);">🧹 ติ๊กกลุ่มส่งไม่ได้ออก</button>
                 </div>
             </div>
 
@@ -985,6 +1019,7 @@
                     <p style="font-size: 12px; color: var(--text-muted);">ระบบจะสุ่มสลับโพสต์และสุ่มเวลาพักอัตโนมัติในแต่ละรอบ</p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; width: 100%; justify-content: flex-end;">
+                    <button onclick="uncheckFailedGroups()" id="btnQueueUncheckFailed" class="btn-uncheck-failed">🧹 ติ๊กกลุ่มส่งไม่ได้ออก</button>
                     <button onclick="resetQueueProgress()" class="btn-reset-queue">🔄 รีเซ็ตคิวเริ่มนับ 1 ใหม่</button>
                     <button onclick="refreshQueueAndLogs()" class="btn-primary">🔄 รีเฟรชข้อมูล</button>
                 </div>
@@ -1012,6 +1047,14 @@
             <div class="latest-target-box" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <div><strong>สถานะปัจจุบัน:</strong> <span translate="no" id="statCurrentGroup" style="color: var(--primary);">-</span></div>
                 <div id="queueLoopBadge" style="font-size: 12px; font-weight: 700; color: #10b981;"></div>
+            </div>
+
+            <div id="failedGroupsAlertBox" class="failed-filter-banner">
+                <div style="font-size: 13px; line-height: 1.45;">
+                    <strong style="color: #e11d48;">⚠️ พบกลุ่มที่ส่งไม่สำเร็จและยังติ๊กเลือกอยู่ <span id="failedSelectedCountText">0</span> กลุ่ม</strong>
+                    <div id="failedGroupsPreviewNames" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;"></div>
+                </div>
+                <button type="button" onclick="uncheckFailedGroups()" class="btn-uncheck-failed">🧹 ติ๊กกลุ่มเหล่านี้ออกทั้งหมด</button>
             </div>
 
             <h4 style="font-size: 15px; font-weight: 700; margin-bottom: 8px;">📜 ประวัติการส่งย้อนหลัง (50 รายการล่าสุด)</h4>
@@ -1093,14 +1136,68 @@
 
         function getSavedLoopHours() { return parseInt(localStorage.getItem('teleauto_loop_hours') || '0', 10); }
         function getSavedRotateCount() { return parseInt(localStorage.getItem('teleauto_rotate_count') || '1', 10); }
+        function getSavedStealthConfig() {
+            try {
+                const raw = JSON.parse(localStorage.getItem('teleauto_stealth_v2') || '{}');
+                return {
+                    humanMode: ['balanced', 'stealth', 'ultra_safe'].includes(raw.humanMode) ? raw.humanMode : 'stealth',
+                    hideForward: typeof raw.hideForward === 'boolean' ? raw.hideForward : true,
+                    shuffleGroups: typeof raw.shuffleGroups === 'boolean' ? raw.shuffleGroups : true,
+                    quietHours: typeof raw.quietHours === 'boolean' ? raw.quietHours : false,
+                    autoSkipBadGroups: typeof raw.autoSkipBadGroups === 'boolean' ? raw.autoSkipBadGroups : true
+                };
+            } catch (e) {
+                return { humanMode: 'stealth', hideForward: true, shuffleGroups: true, quietHours: false, autoSkipBadGroups: true };
+            }
+        }
+
+        function updateSidebarDelayPill(mode) {
+            const pill = document.getElementById('sidebarDelayPill');
+            if (!pill) return;
+            if (mode === 'balanced') pill.innerText = '● 40–95s + พักเบรก';
+            else if (mode === 'ultra_safe') pill.innerText = '● 80–170s + เซฟสุด';
+            else pill.innerText = '● 50–125s + พักเบรก';
+        }
+
+        function applyStealthConfigToUI(cfg) {
+            const modeSel = document.getElementById('humanModeSelect');
+            const hideCb = document.getElementById('hideForwardToggle');
+            const shufCb = document.getElementById('shuffleGroupsToggle');
+            const quietCb = document.getElementById('quietHoursToggle');
+            const autoSkipCb = document.getElementById('autoSkipBadGroupsToggle');
+            if (modeSel && document.activeElement !== modeSel) modeSel.value = cfg.humanMode;
+            if (hideCb) hideCb.checked = Boolean(cfg.hideForward);
+            if (shufCb) shufCb.checked = Boolean(cfg.shuffleGroups);
+            if (quietCb) quietCb.checked = Boolean(cfg.quietHours);
+            if (autoSkipCb) autoSkipCb.checked = cfg.autoSkipBadGroups !== false;
+            updateSidebarDelayPill(cfg.humanMode);
+        }
+
+        async function onStealthConfigChange() {
+            const cfg = {
+                humanMode: document.getElementById('humanModeSelect')?.value || 'stealth',
+                hideForward: Boolean(document.getElementById('hideForwardToggle')?.checked),
+                shuffleGroups: Boolean(document.getElementById('shuffleGroupsToggle')?.checked),
+                quietHours: Boolean(document.getElementById('quietHoursToggle')?.checked),
+                autoSkipBadGroups: Boolean(document.getElementById('autoSkipBadGroupsToggle')?.checked)
+            };
+            localStorage.setItem('teleauto_stealth_v2', JSON.stringify(cfg));
+            updateSidebarDelayPill(cfg.humanMode);
+            try {
+                const headers = await getAuthHeader();
+                await fetch(`${BACKEND_URL}/api/stealth/config`, { method: 'POST', headers, body: JSON.stringify(cfg) });
+            } catch (e) {}
+        }
 
         function initAutoLoopUI() {
             const hours = getSavedLoopHours();
             const rotCount = getSavedRotateCount();
+            const stealth = getSavedStealthConfig();
             const sel = document.getElementById('autoLoopSelect');
             const rotSel = document.getElementById('postRotateSelect');
             if (sel) sel.value = hours.toString();
             if (rotSel) rotSel.value = rotCount.toString();
+            applyStealthConfigToUI(stealth);
             updateAutoLoopPill(hours, 0, 1);
         }
 
@@ -1474,7 +1571,7 @@
             if (session && session.user) {
                 currentUser = session.user;
                 showAppUI();
-                await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus()]);
+                await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
                 startStatusPolling();
             } else {
                 if (!sessionStorage.getItem('teleauto_intro_seen')) startIntroOnce();
@@ -1528,7 +1625,7 @@
                     alert(`สมัครสมาชิกชื่อ "${rawUsername}" เรียบร้อยแล้ว!\n\n🔒 บัญชีของคุณอยู่ในสถานะ "รออนุมัติจากแอดมิน" กรุณาทักแชทผู้ดูแล @huimin168 เพื่อขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.) ก่อนจึงจะเริ่มใช้งานได้ครับ`);
                 }
                 showAppUI();
-                await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus()]);
+                await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
                 startStatusPolling();
             } catch (err) {
                 authErrorMsg.innerText = err.message || 'เกิดข้อผิดพลาดในการตรวจสอบสิทธิ์';
@@ -1810,15 +1907,100 @@
             } catch (e) { box.innerText = `❌ เกิดข้อผิดพลาด: ${e.message}`; }
         }
 
+        let failedGroupsCache = [];
+
         function startStatusPolling() {
             if (statusInterval) clearInterval(statusInterval);
             statusInterval = setInterval(() => {
                 fetchQueueStatus();
-                if (document.getElementById('sec-queue').style.display !== 'none') fetchExecutionLogs();
+                if (document.getElementById('sec-queue').style.display !== 'none') {
+                    fetchExecutionLogs();
+                    fetchFailedGroupsSummary();
+                }
             }, 3000);
         }
 
-        async function refreshQueueAndLogs() { await Promise.all([fetchQueueStatus(), fetchExecutionLogs()]); }
+        async function refreshQueueAndLogs() {
+            await Promise.all([fetchQueueStatus(), fetchExecutionLogs(), fetchFailedGroupsSummary()]);
+        }
+
+        async function fetchFailedGroupsSummary() {
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/groups/failed`, { headers });
+                const result = await res.json();
+                if (!result.success) return;
+
+                failedGroupsCache = result.groups || [];
+                const count = failedGroupsCache.length;
+                const alertBox = document.getElementById('failedGroupsAlertBox');
+                const countEl = document.getElementById('failedSelectedCountText');
+                const namesEl = document.getElementById('failedGroupsPreviewNames');
+                const qBtn = document.getElementById('btnQueueUncheckFailed');
+                const gBtn = document.getElementById('btnGroupsUncheckFailed');
+
+                if (qBtn) qBtn.innerText = count > 0 ? `🧹 ติ๊กกลุ่มส่งไม่ได้ออก (${count})` : '🧹 ติ๊กกลุ่มส่งไม่ได้ออก';
+                if (gBtn) gBtn.innerText = count > 0 ? `🧹 ติ๊กกลุ่มส่งไม่ได้ออก (${count})` : '🧹 ติ๊กกลุ่มส่งไม่ได้ออก';
+
+                if (alertBox) {
+                    if (count > 0) {
+                        alertBox.style.display = 'flex';
+                        if (countEl) countEl.innerText = count.toString();
+                        if (namesEl) {
+                            const preview = failedGroupsCache.slice(0, 4).map(g => g.group_name).join(', ');
+                            namesEl.innerText = count > 4 ? `เช่น ${preview} และอีก ${count - 4} กลุ่ม` : `ได้แก่ ${preview}`;
+                        }
+                    } else {
+                        alertBox.style.display = 'none';
+                    }
+                }
+            } catch (e) {}
+        }
+
+        async function uncheckFailedGroups() {
+            try {
+                await fetchFailedGroupsSummary();
+                if (failedGroupsCache.length === 0) {
+                    alert('✅ ไม่พบกลุ่มที่ส่งไม่สำเร็จค้างอยู่ในรายการที่ติ๊กเลือกครับ (กลุ่มที่เสียถูกคัดออกเรียบร้อยแล้ว)');
+                    return;
+                }
+                const listPreview = failedGroupsCache.slice(0, 8).map(g => `• ${g.group_name} (${g.reason || 'ส่งไม่สำเร็จ'})`).join('\n');
+                const moreText = failedGroupsCache.length > 8 ? `\n...และอีก ${failedGroupsCache.length - 8} กลุ่ม` : '';
+                if (!confirm(`พบกลุ่มที่ส่งไม่สำเร็จ ${failedGroupsCache.length} กลุ่ม:\n\n${listPreview}${moreText}\n\nต้องการติ๊กกลุ่มเหล่านี้ออกทั้งหมดเพื่อไม่ให้เสียรอบยิงฟรีใช่หรือไม่?`)) return;
+
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/groups/uncheck-failed`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({})
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'เกิดข้อผิดพลาด');
+
+                showToastNotification(result.message);
+                await Promise.all([loadUserGroups(), fetchFailedGroupsSummary(), fetchExecutionLogs(), fetchQueueStatus()]);
+            } catch (e) {
+                alert('คัดกรองกลุ่มไม่สำเร็จ: ' + e.message);
+            }
+        }
+
+        async function uncheckSingleFailedGroup(groupId, groupName) {
+            if (!confirm(`ต้องการติ๊กกลุ่ม "${groupName}" ออกจากรายการยิงโพสต์ใช่หรือไม่?`)) return;
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/groups/uncheck-failed`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ groupIds: [groupId] })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'เกิดข้อผิดพลาด');
+                showToastNotification(`🧹 ติ๊กกลุ่ม "${groupName}" ออกเรียบร้อยแล้ว`);
+                await Promise.all([loadUserGroups(), fetchFailedGroupsSummary(), fetchExecutionLogs(), fetchQueueStatus()]);
+            } catch (e) {
+                alert('ติ๊กกลุ่มออกไม่สำเร็จ: ' + e.message);
+            }
+        }
 
         function formatCountdownText(seconds) {
             if (!seconds || seconds <= 0) return '0s';
@@ -1851,6 +2033,9 @@
                         const rotSel = document.getElementById('postRotateSelect');
                         if (rotSel && document.activeElement !== rotSel) rotSel.value = s.rotateCount.toString();
                     }
+                    if (s.stealth && typeof s.stealth === 'object') {
+                        updateSidebarDelayPill(s.stealth.humanMode);
+                    }
                 }
             } catch (e) { console.error(e); }
         }
@@ -1864,10 +2049,22 @@
                 if (!result.success || !result.logs || result.logs.length === 0) {
                     tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted); padding: 24px;">ยังไม่มีประวัติการส่งโพสต์</td></tr>`; return;
                 }
+                const selectedByName = new Map(
+                    (allGroupsCache || [])
+                        .filter(g => g.is_selected === true)
+                        .map(g => [(g.group_name || '').trim(), g])
+                );
                 tbody.innerHTML = result.logs.map(log => {
                     const timeStr = new Date(log.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
                     const isOk = log.status === 'success';
-                    return `<tr><td style="color: var(--text-muted); white-space: nowrap;">${timeStr}</td><td translate="no" style="font-weight: 600;">${log.group_name || '-'}</td><td><span class="${isOk ? 'status-badge-ok' : 'status-badge-err'}">${isOk ? 'สำเร็จ' : 'ไม่สำเร็จ'}</span></td><td style="color: var(--text-muted); font-size: 12px;">${log.message || '-'}</td></tr>`;
+                    const matchedGroup = !isOk ? selectedByName.get((log.group_name || '').trim()) : null;
+                    const msgStr = log.message || '-';
+                    const isTempNetErr = msgStr.includes('FloodWait') || msgStr.includes('TIMEOUT') || msgStr.includes('DISCONNECTED');
+                    const safeName = (log.group_name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                    const inlineBtn = (matchedGroup && !isTempNetErr)
+                        ? `<button type="button" class="btn-uncheck-one" onclick="uncheckSingleFailedGroup('${matchedGroup.group_id}', '${safeName}')">✕ ติ๊กออก</button>`
+                        : '';
+                    return `<tr><td style="color: var(--text-muted); white-space: nowrap;">${timeStr}</td><td translate="no" style="font-weight: 600;">${log.group_name || '-'}</td><td><span class="${isOk ? 'status-badge-ok' : 'status-badge-err'}">${isOk ? 'สำเร็จ' : 'ไม่สำเร็จ'}</span></td><td style="color: var(--text-muted); font-size: 12px;">${msgStr}${inlineBtn}</td></tr>`;
                 }).join('');
             } catch (e) { console.error(e); }
         }
@@ -1961,13 +2158,33 @@
             }
             const loopHours = parseInt(document.getElementById('autoLoopSelect').value, 10) || 0;
             const rotateCount = parseInt(document.getElementById('postRotateSelect')?.value || '1', 10) || 1;
-            const rotMsg = rotateCount > 1 ? `\n🎲 โหมดสุ่มสลับโพสต์: สุ่มยิงจาก ${rotateCount} โพสต์ล่าสุดใน Saved Messages` : '';
-            const loopMsg = loopHours > 0 ? `\n🔁 โหมด Auto-Loop 24 ชม.: เมื่อยิงครบทุกกลุ่มจะพักแบบสุ่ม ~${loopHours} ชั่วโมงแล้ววนยิงซ้ำอัตโนมัติ` : `\n⏹ โหมดยิงรอบเดียว`;
+            const humanMode = document.getElementById('humanModeSelect')?.value || 'stealth';
+            const hideForward = Boolean(document.getElementById('hideForwardToggle')?.checked);
+            const shuffleGroups = Boolean(document.getElementById('shuffleGroupsToggle')?.checked);
+            const quietHours = Boolean(document.getElementById('quietHoursToggle')?.checked);
+            const autoSkipBadGroups = Boolean(document.getElementById('autoSkipBadGroupsToggle')?.checked);
 
-            if (!confirm(`ยืนยันการเริ่มยิงโพสต์เฉพาะ ${selectedCount} กลุ่มที่เลือกไว้ใช่หรือไม่?${rotMsg}${loopMsg}`)) return;
+            const modeText = humanMode === 'ultra_safe'
+                ? '🛡️ เซฟบัญชีใหม่ (80–170 วิ + พักเบรกถี่)'
+                : humanMode === 'balanced'
+                    ? '⚡ สมดุล (40–95 วิ + พักเบรก)'
+                    : '🥷 เนียนพิเศษ (50–125 วิ + พักเบรก)';
+            const rotMsg = rotateCount > 1 ? `\n🎲 สุ่มสลับ: ${rotateCount} โพสต์ล่าสุดใน Saved Messages` : '';
+            const loopMsg = loopHours > 0 ? `\n🔁 Auto-Loop: พักสุ่ม ~${loopHours} ชม. แล้ววนยิงซ้ำอัตโนมัติ` : `\n⏹ โหมดยิงรอบเดียว`;
+            const extraMsg = `\n🥷 ความเนียน: ${modeText}`
+                + (hideForward ? '\n✨ ซ่อนป้าย Forward (ดูเหมือนโพสต์เอง)' : '')
+                + (shuffleGroups ? '\n🔀 สุ่มสลับลำดับกลุ่มไม่ให้ซ้ำรอบเดิม' : '')
+                + (quietHours ? '\n🌙 พักช่วงดึกอัตโนมัติ 01:00–07:00 น.' : '')
+                + (autoSkipBadGroups ? '\n🧹 ติ๊กกลุ่มที่ปิดแชท/โดนแบนออกอัตโนมัติ' : '');
+
+            if (!confirm(`ยืนยันการเริ่มยิงโพสต์เฉพาะ ${selectedCount} กลุ่มที่เลือกไว้ใช่หรือไม่?${extraMsg}${rotMsg}${loopMsg}`)) return;
             try {
                 const headers = await getAuthHeader();
-                const res = await fetch(`${BACKEND_URL}/api/run`, { method: 'POST', headers, body: JSON.stringify({ loopHours, rotateCount }) });
+                const res = await fetch(`${BACKEND_URL}/api/run`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ loopHours, rotateCount, humanMode, hideForward, shuffleGroups, quietHours, autoSkipBadGroups })
+                });
                 const result = await res.json();
                 alert(result.message);
                 if (res.ok && result.success) switchPage('queue');
