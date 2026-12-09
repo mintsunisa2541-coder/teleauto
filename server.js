@@ -1252,7 +1252,16 @@ app.get('/ping', (req, res) => {
     res.status(200).send('OK');
 });
 
-app.use(express.static(__dirname));
+// เปิดให้เข้าถึงเฉพาะโฟลเดอร์ images (ป้องกันคนนอกเปิดดูไฟล์ server.js หรือไฟล์ระบบอื่นๆ)
+app.use('/images', express.static(path.join(__dirname, 'images'), {
+    maxAge: '7d'
+}));
+
+// รองรับเบราว์เซอร์ที่เรียก /favicon.ico โดยตรง
+app.get('/favicon.ico', (req, res) => {
+    res.sendFile(path.join(__dirname, 'images', 'logo.png'));
+});
+
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'index.html'));
 });

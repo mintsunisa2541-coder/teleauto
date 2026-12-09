@@ -4,6 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>TeleAuto PRO - ระบบบอทยิงโพสต์อัตโนมัติ</title>
+
+    <!-- Favicon & App Icons -->
+    <link rel="icon" type="image/png" href="/images/logo.png">
+    <link rel="apple-touch-icon" href="/images/logo.png">
+
+    <!-- Open Graph / Telegram Preview Card -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://teleautopro.com/">
+    <meta property="og:title" content="TeleAuto PRO • บอทยิงโพสต์ออโต้ 24 ชม.">
+    <meta property="og:description" content="ระบบบอทยิงโพสต์เข้ากลุ่ม Telegram อัตโนมัติบนคลาวด์ สุ่มสลับ 3–5 โพสต์จาก Saved Messages ป้องกันแบน ปิดจอมือถือนอนได้เลย! ทดลองใช้ฟรี 1 วัน">
+    <meta property="og:image" content="https://teleautopro.com/images/banner-share.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://teleautopro.com/images/banner-share.png">
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
@@ -99,6 +114,62 @@
         .ripple-wave.dark-ripple { background: rgba(168, 85, 247, 0.28); }
         @keyframes rippleAnim { to { transform: scale(3.5); opacity: 0; } }
 
+        .brand-logo-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .mobile-brand-logo {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            object-fit: cover;
+            display: block;
+            border: 1.5px solid rgba(192, 132, 252, 0.45);
+            box-shadow: 0 4px 12px rgba(147, 51, 234, 0.35);
+        }
+
+        .hero-visual-banner {
+            width: 100%;
+            border-radius: 24px;
+            overflow: hidden;
+            margin-bottom: 18px;
+            border: 1.5px solid rgba(168, 85, 247, 0.35);
+            box-shadow: 0 16px 34px -10px rgba(147, 51, 234, 0.32);
+            background: #1e1b4b;
+        }
+
+        .hero-visual-banner img {
+            width: 100%;
+            height: auto;
+            display: block;
+            object-fit: cover;
+        }
+
+        .otp-trust-box {
+            margin-top: 14px;
+            padding: 11px 13px;
+            border-radius: 12px;
+            text-align: left;
+            font-size: 11.5px;
+            line-height: 1.55;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: #065f46;
+        }
+
+        body.dark-theme .otp-trust-box {
+            background: rgba(16, 185, 129, 0.12);
+            color: #a7f3d0;
+        }
+
+        .otp-trust-box ul {
+            margin: 5px 0 0 16px;
+            padding: 0;
+        }
+
         .autoloop-card {
             background: linear-gradient(135deg, rgba(147, 51, 234, 0.08) 0%, rgba(236, 72, 153, 0.08) 100%);
             border: 1.5px solid rgba(168, 85, 247, 0.35);
@@ -178,7 +249,7 @@
 
         .auth-overlay { position: fixed; inset: 0; background: rgba(9, 13, 22, 0.72); backdrop-filter: blur(8px); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
         .auth-card { background: var(--card-solid); color: var(--text-main); border-radius: 24px; padding: 26px 22px; max-width: 440px; width: 100%; box-shadow: 0 25px 50px -12px rgba(147, 51, 234, 0.3); border: 1px solid var(--border-strong); text-align: center; }
-        .auth-logo { width: 56px; height: 56px; background: linear-gradient(135deg, #a855f7 0%, #ec4899 100%); border-radius: 18px; margin: 0 auto 10px; display: flex; align-items: center; justify-content: center; font-size: 26px; box-shadow: 0 10px 20px -5px rgba(168, 85, 247, 0.4); }
+        .auth-logo { width: 72px; height: 72px; border-radius: 20px; margin: 0 auto 12px; overflow: hidden; border: 2px solid rgba(192, 132, 252, 0.55); box-shadow: 0 12px 24px -6px rgba(168, 85, 247, 0.5); }
         .btn-replay-demo { background: var(--primary-light); color: var(--primary); border: 1px solid rgba(168, 85, 247, 0.35); padding: 6px 14px; border-radius: 20px; font-size: 11.5px; font-weight: 700; cursor: pointer; margin-top: 8px; display: inline-flex; align-items: center; gap: 5px; }
         .auth-tabs { display: flex; background: var(--surface-sub); padding: 4px; border-radius: 14px; margin: 14px 0; }
         .auth-tab-btn { flex: 1; padding: 10px 6px; border: none; background: transparent; font-size: 12px; font-weight: 600; color: var(--text-muted); border-radius: 10px; cursor: pointer; }
@@ -194,7 +265,7 @@
 
         .sidebar { width: 270px; background: var(--card-bg); border-right: 1px solid var(--border-color); padding: 28px 20px; display: flex; flex-direction: column; justify-content: space-between; flex-shrink: 0; position: relative; z-index: 10; }
         .brand-box { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
-        .brand-icon { width: 42px; height: 42px; background: linear-gradient(135deg, #9333ea, #ec4899); border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #ffffff; font-size: 20px; box-shadow: 0 6px 16px -2px rgba(147, 51, 234, 0.3); }
+        .brand-icon { width: 46px; height: 46px; border-radius: 14px; overflow: hidden; flex-shrink: 0; border: 1.5px solid rgba(192, 132, 252, 0.5); box-shadow: 0 6px 16px -2px rgba(147, 51, 234, 0.38); }
         .nav-list { display: flex; flex-direction: column; }
         .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 11px 16px; border-radius: 14px; color: var(--text-muted); font-size: 13.5px; font-weight: 500; margin-bottom: 5px; cursor: pointer; border: none; background: transparent; width: 100%; text-align: left; }
         .nav-item.active { background: var(--primary-light); color: var(--primary); font-weight: 600; }
@@ -291,6 +362,7 @@
             .btn-stop, .btn-run { width: 100%; padding: 13px 10px; font-size: 15px; border-radius: 14px; }
             .autoloop-card { flex-direction: column; align-items: stretch; }
             .autoloop-controls { flex-direction: column; align-items: stretch; }
+            .hero-visual-banner { border-radius: 18px; margin-bottom: 14px; }
             .promo-banner { padding: 22px 18px; border-radius: 20px; margin-bottom: 16px; }
             .promo-banner h2 { font-size: 19px !important; line-height: 1.35; }
             .banner-gift { display: none; }
@@ -422,7 +494,9 @@
             <div style="display: flex; justify-content: flex-end; margin-bottom: 4px;">
                 <button type="button" class="btn-theme-toggle" onclick="toggleTheme()" id="authThemeBtn">🌙 โหมดมืด</button>
             </div>
-            <div class="auth-logo">🚀</div>
+            <div class="auth-logo">
+                <img src="/images/logo.png" alt="TeleAuto PRO Logo" class="brand-logo-img">
+            </div>
             <h2 translate="no" style="font-size: 21px; font-weight: 700;">TeleAuto <span style="font-size: 11px; background: #fce7f3; color: #ec4899; padding: 3px 8px; border-radius: 20px;">PRO</span></h2>
             <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px;">ระบบบอทยิงโพสต์อัตโนมัติ 24 ชั่วโมง</p>
             <button type="button" class="btn-replay-demo" onclick="replayIntroVideo()">🎬 ดูวิดีโอสาธิตการทำงานอีกครั้ง</button>
@@ -457,7 +531,7 @@
     <!-- MOBILE TOP HEADER -->
     <div class="mobile-header-bar">
         <div style="display: flex; align-items: center; gap: 8px;">
-            <div style="width: 32px; height: 32px; background: linear-gradient(135deg, #9333ea, #ec4899); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px;">⚡</div>
+            <img src="/images/logo.png" alt="TeleAuto PRO Logo" class="mobile-brand-logo">
             <span translate="no" style="font-weight: 700; font-size: 15.5px;">TeleAuto <span style="font-size: 10px; background: var(--primary-light); color: var(--primary); padding: 2px 6px; border-radius: 6px;">PRO</span></span>
         </div>
         <div style="display: flex; align-items: center; gap: 6px;">
@@ -470,7 +544,9 @@
     <aside class="sidebar">
         <div>
             <div class="brand-box">
-                <div class="brand-icon">⚡</div>
+                <div class="brand-icon">
+                    <img src="/images/logo.png" alt="TeleAuto PRO Logo" class="brand-logo-img">
+                </div>
                 <div>
                     <h1 translate="no" style="font-size: 18px; font-weight: 700; line-height: 1.2;">TeleAuto <span style="font-size: 10px; background: var(--primary-light); color: var(--primary); padding: 2px 6px; border-radius: 6px;">PRO</span></h1>
                     <p style="font-size: 11px; color: var(--text-muted);">ระบบบอทยิงโพสต์อัตโนมัติ</p>
@@ -588,8 +664,13 @@
             </div>
         </div>
 
-        <!-- BANNER -->
-        <section id="sec-banner" class="promo-banner">
+        <!-- HERO BANNER + PROMO CTA -->
+        <section id="sec-banner">
+            <div class="hero-visual-banner">
+                <img src="/images/banner-hero.png" alt="TeleAuto PRO - บอทยิงโพสต์ออโต้ 24 ชม." loading="eager">
+            </div>
+
+            <div class="promo-banner">
             <div class="banner-pill">👑 EXCLUSIVE TRIAL — รอแอดมินอนุมัติสิทธิ์</div>
             <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 8px;">ทดลองใช้ฟรี 1 วัน (24 ชม.)! สมัครแล้วรอแอดมินอนุมัติสิทธิ์ใช้งาน</h2>
             <p style="font-size: 13px; opacity: 0.95; max-width: 580px; line-height: 1.6;">
@@ -600,9 +681,10 @@
                 <button onclick="switchPage('tutorial')" class="banner-cta-btn" style="background: #fef08a; color: #854d0e;">🎬 ดูวิดีโอสอนใช้งาน 4 ขั้นตอน</button>
                 <button onclick="switchPage('pricing')" class="banner-cta-btn" style="background: rgba(255,255,255,0.22); color: #ffffff; backdrop-filter: blur(6px);">💎 ดูแพ็กเกจราคาทั้งหมด</button>
             </div>
-            <div class="banner-gift">
-                <div>👑</div>
-                <span style="font-size: 11px; font-weight: 800; line-height: 1.2; margin-top: 4px;">ฟรี 1 วัน<br>24 ชม.</span>
+                <div class="banner-gift">
+                    <div>👑</div>
+                    <span style="font-size: 11px; font-weight: 800; line-height: 1.2; margin-top: 4px;">ฟรี 1 วัน<br>24 ชม.</span>
+                </div>
             </div>
         </section>
 
@@ -929,6 +1011,15 @@
                 <input type="password" id="tgPasswordInput" class="input-control" placeholder="รหัสผ่าน 2FA (ถ้ามี)" style="margin-bottom: 14px;">
                 <button onclick="verifyTelegramCode()" id="btnVerifyCode" class="btn-submit">ยืนยันและเชื่อมต่อ</button>
             </div>
+            <div class="otp-trust-box">
+                <strong>🔒 ความปลอดภัยของบัญชีคุณ</strong>
+                <ul>
+                    <li>เชื่อมต่อผ่าน Telegram API อย่างเป็นทางการ ไม่เก็บรหัส 2FA</li>
+                    <li>ดึงเฉพาะโพสต์ใน Saved Messages และส่งเข้ากลุ่มที่ติ๊กเลือกเท่านั้น</li>
+                    <li>กดตัดการเชื่อมต่อเองได้ตลอดเวลาที่ Telegram → Settings → Devices</li>
+                </ul>
+            </div>
+
             <p id="tgModalError" style="color: #ef4444; font-size: 12px; margin-top: 12px; display: none;"></p>
         </div>
     </div>
