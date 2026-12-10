@@ -1279,7 +1279,10 @@
 
             <div class="latest-target-box" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <div><strong>สถานะปัจจุบัน:</strong> <span translate="no" id="statCurrentGroup" style="color: var(--primary);">-</span></div>
-                <div id="queueLoopBadge" style="font-size: 12px; font-weight: 700; color: #10b981;"></div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span id="autoResumeBadge" style="font-size: 11.5px; font-weight: 700; color: var(--primary); background: var(--primary-light); padding: 3px 10px; border-radius: 20px;">♻️ กันคิวหลุด (Auto-Resume)</span>
+                    <div id="queueLoopBadge" style="font-size: 12px; font-weight: 700; color: #10b981;"></div>
+                </div>
             </div>
 
             <div id="failedGroupsAlertBox" class="failed-filter-banner">
@@ -2484,7 +2487,29 @@
                         if (rotSel && document.activeElement !== rotSel) rotSel.value = s.rotateCount.toString();
                     }
                     if (s.stealth && typeof s.stealth === 'object') {
-                        updateSidebarDelayPill(s.stealth.humanMode);
+                        if (!window._stealthSyncedFromServer) {
+                            window._stealthSyncedFromServer = true;
+                            applyStealthConfigToUI(s.stealth);
+                            localStorage.setItem('teleauto_stealth_v2', JSON.stringify(s.stealth));
+                        } else {
+                            updateSidebarDelayPill(s.stealth.humanMode);
+                        }
+                    }
+                    const arBadge = document.getElementById('autoResumeBadge');
+                    if (arBadge) {
+                        if (s.autoResumed) {
+                            arBadge.innerText = '♻️ กู้คืนคิวอัตโนมัติหลังรีสตาร์ทแล้ว';
+                            arBadge.style.background = 'rgba(16, 185, 129, 0.16)';
+                            arBadge.style.color = '#10b981';
+                        } else if (s.persistentReady === false) {
+                            arBadge.innerText = '⚠️ รอสร้างตาราง Auto-Resume';
+                            arBadge.style.background = 'rgba(245, 158, 11, 0.16)';
+                            arBadge.style.color = '#d97706';
+                        } else {
+                            arBadge.innerText = '♻️ กันคิวหลุด (Auto-Resume พร้อม)';
+                            arBadge.style.background = 'var(--primary-light)';
+                            arBadge.style.color = 'var(--primary)';
+                        }
                     }
                 }
             } catch (e) { console.error(e); }
