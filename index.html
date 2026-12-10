@@ -159,8 +159,8 @@
             overflow: hidden;
             position: relative;
             aspect-ratio: 16 / 9;
-            max-height: 440px;
-            background: linear-gradient(135deg, #241653 0%, #5b248c 55%, #e29b68 100%);
+            max-height: 520px;
+            background: #0e0a1f;
         }
 
         .hero-slider-track {
@@ -183,11 +183,16 @@
             overflow: hidden;
         }
 
+        .hero-slide {
+            cursor: pointer;
+        }
+
         .hero-slide img {
             width: 100%;
             height: 100%;
             display: block;
-            object-fit: cover;
+            object-fit: contain;
+            background: #0e0a1f;
         }
 
         .hero-slide.slide-contain {
@@ -846,27 +851,19 @@
         <section id="sec-hero-banner" class="hero-visual-banner" onmouseenter="pauseHeroSlider()" onmouseleave="resumeHeroSlider()">
             <div class="hero-slider-viewport" id="heroSliderViewport">
                 <div class="hero-slider-track" id="heroSliderTrack">
-                    <!-- สไลด์ที่ 1: แบนเนอร์หลัก -->
-                    <div class="hero-slide">
-                        <img src="/images/banner-hero.png" alt="TeleAuto PRO - บอทยิงโพสต์ออโต้ 24 ชม." loading="eager">
+                    <!-- สไลด์ที่ 1: เปิดตัวระบบคลาวด์ 24 ชม. -->
+                    <div class="hero-slide" onclick="handleHeroSlideClick(0)">
+                        <img src="/images/slide-1.jpg" alt="TeleAuto PRO - บอทยิงโพสต์ออโต้ 24 ชม. รันบนคลาวด์ ปิดจอนอนได้เลย" loading="eager" decoding="async">
                     </div>
 
-                    <!-- สไลด์ที่ 2: แบนเนอร์สรุปจุดเด่น & ทดลองใช้ฟรี -->
-                    <div class="hero-slide slide-contain">
-                        <img src="/images/banner-share.png" alt="TeleAuto PRO - สุ่มสลับโพสต์ 3-5 โพสต์ ป้องกันแบน" loading="lazy">
+                    <!-- สไลด์ที่ 2: จุดเด่น Human Stealth V2 -->
+                    <div class="hero-slide" onclick="handleHeroSlideClick(1)">
+                        <img src="/images/slide-2.jpg" alt="Human Stealth V2 - เนียนเหมือนคนโพสต์จริง เซฟบัญชีสูงสุด 24 ชม." loading="lazy" decoding="async">
                     </div>
 
-                    <!-- สไลด์ที่ 3: โปรโมชัน & อัปเดต Human Stealth V2 (กดปุ่มได้จริง) -->
-                    <div class="hero-slide">
-                        <div class="hero-slide-promo">
-                            <span class="hero-slide-badge">🥷 อัปเดตใหม่ • HUMAN STEALTH V2</span>
-                            <h2 class="hero-slide-title">ยิงโพสต์เนียนเหมือนคนจริง<br><span>สุ่มเวลาระฆังคว่ำ + พักเบรก + ตัดกลุ่มเสียอัตโนมัติ</span></h2>
-                            <p class="hero-slide-desc">จำลองสถานะกำลังพิมพ์ก่อนส่ง สลับลำดับกลุ่มทุกรอบ ซ่อนป้าย Forward และแก้ FloodWait อัตโนมัติ ทดลองใช้ฟรี 1 วันเต็ม!</p>
-                            <div class="hero-slide-actions">
-                                <button type="button" class="hero-slide-btn-gold" onclick="openSellerTelegram('ขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.)')">🎁 ขอทดลองฟรี 1 วัน (@huimin168)</button>
-                                <button type="button" class="hero-slide-btn-glass" onclick="switchPage('tutorial')">🎬 ดูวิธีใช้ 4 ขั้นตอน</button>
-                            </div>
-                        </div>
+                    <!-- สไลด์ที่ 3: แพ็กเกจสุดคุ้ม & ทดลองใช้ฟรี 1 วัน -->
+                    <div class="hero-slide" onclick="handleHeroSlideClick(2)">
+                        <img src="/images/slide-3.jpg" alt="แพ็กเกจสุดคุ้ม 7 วัน 290 บาท / 30 วัน 890 บาท / 90 วัน 2,190 บาท ทดลองใช้ฟรี 1 วัน" loading="lazy" decoding="async">
                     </div>
                 </div>
 
@@ -2790,6 +2787,28 @@
         let heroSliderPaused = false;
         let heroTouchStartX = 0;
         let heroTouchEndX = 0;
+        let heroDidSwipe = false;
+
+        function handleHeroSlideClick(idx) {
+            if (heroDidSwipe) {
+                heroDidSwipe = false;
+                return;
+            }
+            tgHaptic('light');
+            if (idx === 0) {
+                if (!hasActiveLicense) {
+                    openSellerTelegram('ขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.)');
+                } else {
+                    const box = document.getElementById('autoLoopControlBox');
+                    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            } else if (idx === 1) {
+                const box = document.getElementById('autoLoopControlBox');
+                if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else if (idx === 2) {
+                switchPage('pricing');
+            }
+        }
 
         function getHeroSlideCount() {
             const track = document.getElementById('heroSliderTrack');
@@ -2842,8 +2861,12 @@
                 viewport.addEventListener('touchend', (e) => {
                     heroTouchEndX = e.changedTouches[0].screenX;
                     const diff = heroTouchStartX - heroTouchEndX;
-                    if (Math.abs(diff) > 40) {
+                    if (Math.abs(diff) > 35) {
+                        heroDidSwipe = true;
                         moveHeroSlide(diff > 0 ? 1 : -1);
+                        setTimeout(() => { heroDidSwipe = false; }, 320);
+                    } else {
+                        heroDidSwipe = false;
                     }
                     resumeHeroSlider();
                 }, { passive: true });
