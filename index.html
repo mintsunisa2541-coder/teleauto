@@ -735,6 +735,10 @@
             <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 4px;">ระบบบอทยิงโพสต์อัตโนมัติ 24 ชั่วโมง</p>
             <button type="button" class="btn-replay-demo" onclick="replayIntroVideo()">🎬 ดูวิดีโอสาธิตการทำงานอีกครั้ง</button>
 
+            <button type="button" id="tgOneClickBtn" class="btn-submit" style="display: none; margin-top: 12px; background: linear-gradient(135deg, #2481cc 0%, #0ea5e9 100%); box-shadow: 0 8px 20px -5px rgba(36, 129, 204, 0.45);" onclick="loginWithTelegramMiniApp(false)">
+                ✈️ เข้าสู่ระบบ 1 คลิกด้วยบัญชี Telegram
+            </button>
+
             <div class="auth-tabs">
                 <button type="button" id="tabLogin" class="auth-tab-btn active" onclick="switchAuthTab('login')">เข้าสู่ระบบ</button>
                 <button type="button" id="tabRegister" class="auth-tab-btn" onclick="switchAuthTab('register')">สมัครสมาชิก (รอแอดมินอนุมัติ)</button>
@@ -1319,15 +1323,28 @@
             </div>
 
             <div id="tgStep1">
-                <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px; text-align: left;">กรอกเบอร์โทรศัพท์พร้อมรหัสประเทศ เช่น +66xxxxxxxxx</p>
+                <div id="tgMiniAppAutoConnectBox" style="display: none; margin-bottom: 14px;">
+                    <button type="button" onclick="autoConnectFromTelegramApp()" id="btnTgAutoContact" class="btn-submit" style="background: linear-gradient(135deg, #2481cc 0%, #0ea5e9 100%); box-shadow: 0 8px 20px -5px rgba(36, 129, 204, 0.45);">
+                        📱 ดึงเบอร์ Telegram อัตโนมัติ & ส่งรหัส OTP
+                    </button>
+                    <p style="font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4;">
+                        กดปุ่มเดียวเพื่อแชร์เบอร์จากแอป Telegram แล้วรับรหัส OTP 5 หลักยืนยัน (มาตรฐานความปลอดภัยของ Telegram)
+                    </p>
+                    <div style="display: flex; align-items: center; gap: 8px; margin: 12px 0 4px;">
+                        <span style="flex: 1; height: 1px; background: var(--border-strong);"></span>
+                        <span style="font-size: 11px; color: var(--text-muted);">หรือกรอกเบอร์อื่นเอง</span>
+                        <span style="flex: 1; height: 1px; background: var(--border-strong);"></span>
+                    </div>
+                </div>
+                <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px; text-align: left;">กรอกเบอร์โทรศัพท์พร้อมรหัสประเทศ เช่น +66xxxxxxxxx</p>
                 <input type="tel" id="tgPhoneInput" class="input-control" placeholder="+66812345678" style="margin-bottom: 14px;">
                 <button onclick="requestTelegramCode()" id="btnSendCode" class="btn-submit">ขอรหัส OTP</button>
             </div>
 
             <div id="tgStep2" style="display: none;">
-                <p style="font-size: 12px; color: #10b981; font-weight: 600; margin-bottom: 10px;">ส่งรหัสแล้ว! ตรวจดูใน Telegram</p>
-                <input type="text" inputmode="numeric" id="tgCodeInput" class="input-control" placeholder="รหัส OTP 5 หลัก" style="text-align: center; font-size: 20px; letter-spacing: 4px; font-weight: 700; margin-bottom: 10px;">
-                <input type="password" id="tgPasswordInput" class="input-control" placeholder="รหัสผ่าน 2FA (ถ้ามี)" style="margin-bottom: 14px;">
+                <p id="tgStep2Hint" style="font-size: 12px; color: #10b981; font-weight: 600; margin-bottom: 10px;">ส่งรหัสแล้ว! ตรวจดูรหัส 5 หลักในแชท Telegram</p>
+                <input type="text" inputmode="numeric" autocomplete="one-time-code" id="tgCodeInput" class="input-control" placeholder="รหัส OTP 5 หลัก" style="text-align: center; font-size: 20px; letter-spacing: 4px; font-weight: 700; margin-bottom: 10px;">
+                <input type="password" id="tgPasswordInput" class="input-control" placeholder="รหัสผ่าน 2FA (ถ้าตั้งไว้)" style="margin-bottom: 14px;">
                 <button onclick="verifyTelegramCode()" id="btnVerifyCode" class="btn-submit">ยืนยันและเชื่อมต่อ</button>
             </div>
             <div class="otp-trust-box">
@@ -1434,6 +1451,79 @@
                 }
             } catch (e) {
                 console.warn('Telegram Mini App init warning:', e);
+            }
+        }
+
+        async function loginWithTelegramMiniApp(isAuto = false) {
+            const tg = getTgWebApp();
+            if (!tg || !tg.initData) {
+                if (!isAuto) alert('กรุณาเปิดผ่าน Telegram Mini App เพื่อใช้ปุ่มนี้ครับ');
+                return false;
+            }
+
+            const btn = document.getElementById('tgOneClickBtn');
+            const authErrorMsg = document.getElementById('authErrorMsg');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = '⏳ กำลังเข้าสู่ระบบด้วย Telegram...';
+            }
+            if (authErrorMsg) authErrorMsg.style.display = 'none';
+
+            try {
+                sessionStorage.removeItem('teleauto_manual_logout');
+                const res = await fetch(`${BACKEND_URL}/api/auth/telegram-miniapp`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ initData: tg.initData })
+                });
+                const result = await res.json();
+                if (!result.success || !result.token_hash) {
+                    throw new Error(result.error || 'ไม่สามารถยืนยันบัญชี Telegram ได้');
+                }
+
+                // ยืนยัน Token เพื่อสร้าง Supabase Session ในเบราว์เซอร์ทันที
+                let verifyRes = await supabaseClient.auth.verifyOtp({
+                    token_hash: result.token_hash,
+                    type: 'magiclink'
+                });
+                if (verifyRes.error) {
+                    verifyRes = await supabaseClient.auth.verifyOtp({
+                        token_hash: result.token_hash,
+                        type: 'email'
+                    });
+                }
+                if (verifyRes.error || !verifyRes.data || !verifyRes.data.user) {
+                    throw new Error(verifyRes.error ? verifyRes.error.message : 'สร้างเซสชันไม่สำเร็จ');
+                }
+
+                currentUser = verifyRes.data.user;
+                tgHaptic('medium');
+                showAppUI();
+                await Promise.all([
+                    loadUserLicense(),
+                    loadUserAccounts(),
+                    loadUserGroups(),
+                    fetchQueueStatus(),
+                    fetchFailedGroupsSummary()
+                ]);
+                startStatusPolling();
+                maybePromptMiniAppTelegramConnect();
+
+                if (result.isNewUser) {
+                    showToastNotification(`🎉 สมัครและเข้าสู่ระบบอัตโนมัติในชื่อ "${result.username}" เรียบร้อย! ทัก @huimin168 เพื่อเปิดสิทธิ์ฟรี 1 วันได้เลยครับ`);
+                }
+                return true;
+            } catch (err) {
+                if (!isAuto && authErrorMsg) {
+                    authErrorMsg.innerText = err.message || 'ล็อกอินด้วย Telegram ไม่สำเร็จ';
+                    authErrorMsg.style.display = 'block';
+                }
+                return false;
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = '✈️ เข้าสู่ระบบ 1 คลิกด้วยบัญชี Telegram';
+                }
             }
         }
 
@@ -1660,8 +1750,7 @@
         function finishIntroToAuth() {
             clearIntroTimers();
             sessionStorage.setItem('teleauto_intro_seen', '1');
-            document.getElementById('introOverlay').style.display = 'none';
-            document.getElementById('authOverlay').style.display = 'flex';
+            showAuthUI();
         }
 
         function replayIntroVideo() { startIntroOnce(); }
@@ -1900,10 +1989,19 @@
                 showAppUI();
                 await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
                 startStatusPolling();
-            } else {
-                if (!sessionStorage.getItem('teleauto_intro_seen')) startIntroOnce();
-                else showAuthUI();
+                maybePromptMiniAppTelegramConnect();
+                return;
             }
+
+            // ถ้าเปิดใน Telegram Mini App และไม่ได้กดออกจากระบบเอง ให้ล็อกอินอัตโนมัติทันที
+            const tg = getTgWebApp();
+            if (tg && tg.initData && !sessionStorage.getItem('teleauto_manual_logout')) {
+                const loggedIn = await loginWithTelegramMiniApp(true);
+                if (loggedIn) return;
+            }
+
+            if (!sessionStorage.getItem('teleauto_intro_seen')) startIntroOnce();
+            else showAuthUI();
         }
 
         function switchAuthTab(mode) {
@@ -1972,6 +2070,7 @@
         }
 
         async function handleLogout() {
+            sessionStorage.setItem('teleauto_manual_logout', '1');
             if (statusInterval) clearInterval(statusInterval);
             clearTutTimers();
             await supabaseClient.auth.signOut();
@@ -1996,6 +2095,11 @@
         function showAuthUI() {
             document.getElementById('introOverlay').style.display = 'none';
             document.getElementById('authOverlay').style.display = 'flex';
+            const tg = getTgWebApp();
+            const oneClickBtn = document.getElementById('tgOneClickBtn');
+            if (oneClickBtn) {
+                oneClickBtn.style.display = (tg && tg.initData) ? 'block' : 'none';
+            }
         }
 
         function copyPendingUsername() {
@@ -2178,17 +2282,31 @@
             } catch (e) { alert('เกิดข้อผิดพลาดในการลบผู้ใช้: ' + e.message); }
         }
 
+        let linkedAccountsCount = 0;
+
         async function loadUserAccounts() {
             if (!currentUser) return;
             const list = document.getElementById('accountsList');
             const countBadge = document.getElementById('sidebarAccountCount');
             const { data: accounts } = await supabaseClient.from('accounts').select('*').eq('user_id', currentUser.id);
+            linkedAccountsCount = accounts ? accounts.length : 0;
             if (!accounts || accounts.length === 0) {
-                list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีบัญชี Telegram ที่เชื่อมต่อ กรุณากดปุ่มเพื่อผูกบัญชี</div>`;
+                const tg = getTgWebApp();
+                const miniAppBtnHtml = (tg && typeof tg.requestContact === 'function')
+                    ? `<div style="margin-top: 12px;"><button type="button" onclick="openTelegramModal(); autoConnectFromTelegramApp();" class="btn-primary" style="background: linear-gradient(135deg, #2481cc 0%, #0ea5e9 100%);">📱 ดึงเบอร์จาก Telegram เชื่อมต่อทันที (1 คลิก)</button></div>`
+                    : '';
+                list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีบัญชี Telegram ที่เชื่อมต่อ กรุณากดปุ่มเพื่อผูกบัญชี${miniAppBtnHtml}</div>`;
                 countBadge.innerText = '0'; return;
             }
             countBadge.innerText = accounts.length.toString();
             list.innerHTML = accounts.map(acc => `<div class="account-item"><div><h4 translate="no" style="font-weight: 700; font-size: 14px;">${acc.first_name || 'Telegram User'}</h4><p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทร: ${acc.phone}</p></div><div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"><span class="status-badge-ok" style="padding: 6px 12px; font-size: 12px;">● พร้อมทำงาน</span><button onclick="disconnectTelegramAccount()" class="btn-danger-outline">🗑️ ตัดการเชื่อมต่อ</button></div></div>`).join('');
+        }
+
+        function maybePromptMiniAppTelegramConnect() {
+            const tg = getTgWebApp();
+            if (!tg || !hasActiveLicense || linkedAccountsCount > 0) return;
+            if (sessionStorage.getItem('teleauto_tg_prompt_dismissed')) return;
+            openTelegramModal();
         }
 
         async function disconnectTelegramAccount() {
@@ -2410,15 +2528,114 @@
             document.getElementById('tgStep1').style.display = 'block';
             document.getElementById('tgStep2').style.display = 'none';
             document.getElementById('tgModalError').style.display = 'none';
+            document.getElementById('tgCodeInput').value = '';
+            document.getElementById('tgPasswordInput').value = '';
+
+            const tg = getTgWebApp();
+            const autoBox = document.getElementById('tgMiniAppAutoConnectBox');
+            if (autoBox) {
+                autoBox.style.display = (tg && typeof tg.requestContact === 'function') ? 'block' : 'none';
+            }
         }
 
-        function closeTelegramModal() { document.getElementById('tgModal').style.display = 'none'; }
+        function closeTelegramModal() {
+            sessionStorage.setItem('teleauto_tg_prompt_dismissed', '1');
+            document.getElementById('tgModal').style.display = 'none';
+        }
 
-        async function requestTelegramCode() {
-            const phone = document.getElementById('tgPhoneInput').value.trim();
+        function normalizeClientPhone(rawPhone) {
+            let cleaned = String(rawPhone || '').replace(/[\s\-()]/g, '').trim();
+            if (!cleaned) return '';
+            if (/^0\d{9}$/.test(cleaned)) cleaned = '+66' + cleaned.slice(1);
+            else if (!cleaned.startsWith('+') && /^\d{8,15}$/.test(cleaned)) cleaned = '+' + cleaned;
+            return cleaned;
+        }
+
+        function extractPhoneFromContactEvent(evt) {
+            try {
+                if (evt && evt.responseUnsafe && evt.responseUnsafe.contact && evt.responseUnsafe.contact.phone_number) {
+                    return normalizeClientPhone(evt.responseUnsafe.contact.phone_number);
+                }
+                if (evt && typeof evt.response === 'string') {
+                    const params = new URLSearchParams(evt.response);
+                    const contactRaw = params.get('contact');
+                    if (contactRaw) {
+                        const contactObj = JSON.parse(contactRaw);
+                        if (contactObj && contactObj.phone_number) {
+                            return normalizeClientPhone(contactObj.phone_number);
+                        }
+                    }
+                }
+            } catch (e) {}
+            return '';
+        }
+
+        function autoConnectFromTelegramApp() {
+            if (!hasActiveLicense) {
+                alert('⚠️ บัญชีของคุณยังไม่ได้รับการอนุมัติแพ็กเกจฟรี กรุณาติดต่อผู้ดูแล @huimin168 เพื่อเปิดสิทธิ์ก่อนครับ');
+                return;
+            }
+            const tg = getTgWebApp();
+            const err = document.getElementById('tgModalError');
+            const autoBtn = document.getElementById('btnTgAutoContact');
+            if (!tg || typeof tg.requestContact !== 'function') {
+                if (err) {
+                    err.innerText = 'อุปกรณ์นี้ไม่รองรับการดึงเบอร์อัตโนมัติ กรุณากรอกเบอร์ด้านล่างได้เลยครับ';
+                    err.style.display = 'block';
+                }
+                return;
+            }
+
+            tgHaptic('light');
+            if (err) err.style.display = 'none';
+            if (autoBtn) {
+                autoBtn.disabled = true;
+                autoBtn.innerText = '⏳ กำลังขอสิทธิ์ดึงเบอร์จาก Telegram...';
+            }
+
+            try {
+                tg.requestContact((sent, event) => {
+                    if (autoBtn) {
+                        autoBtn.disabled = false;
+                        autoBtn.innerText = '📱 ดึงเบอร์ Telegram อัตโนมัติ & ส่งรหัส OTP';
+                    }
+                    if (!sent) {
+                        if (err) {
+                            err.innerText = 'ยกเลิกการแชร์เบอร์ สามารถกดลองใหม่หรือกรอกเบอร์เองด้านล่างได้ครับ';
+                            err.style.display = 'block';
+                        }
+                        return;
+                    }
+
+                    const phone = extractPhoneFromContactEvent(event);
+                    if (phone) {
+                        document.getElementById('tgPhoneInput').value = phone;
+                        showToastNotification(`📱 ดึงเบอร์ ${phone} เรียบร้อย กำลังส่งรหัส OTP ให้อัตโนมัติ...`);
+                        requestTelegramCode(phone);
+                    } else if (err) {
+                        err.innerText = 'Telegram เวอร์ชันนี้ไม่ส่งเบอร์กลับอัตโนมัติ กรุณากรอกเบอร์ด้านล่างแล้วกดขอรหัส OTP ครับ';
+                        err.style.display = 'block';
+                    }
+                });
+            } catch (e) {
+                if (autoBtn) {
+                    autoBtn.disabled = false;
+                    autoBtn.innerText = '📱 ดึงเบอร์ Telegram อัตโนมัติ & ส่งรหัส OTP';
+                }
+                if (err) {
+                    err.innerText = 'ไม่สามารถเปิดหน้าต่างแชร์เบอร์ได้ กรุณากรอกเบอร์ด้านล่างได้เลยครับ';
+                    err.style.display = 'block';
+                }
+            }
+        }
+
+        async function requestTelegramCode(overridePhone = null) {
+            const rawPhone = overridePhone !== null ? overridePhone : document.getElementById('tgPhoneInput').value;
+            const phone = normalizeClientPhone(rawPhone);
             const btn = document.getElementById('btnSendCode');
             const err = document.getElementById('tgModalError');
             if (!phone) { err.innerText = 'กรุณากรอกเบอร์โทรศัพท์'; err.style.display = 'block'; return; }
+            document.getElementById('tgPhoneInput').value = phone;
             btn.disabled = true; btn.innerText = 'กำลังส่งรหัส...'; err.style.display = 'none';
             try {
                 const headers = await getAuthHeader();
@@ -2427,6 +2644,9 @@
                 if (!result.success) throw new Error(result.error);
                 document.getElementById('tgStep1').style.display = 'none';
                 document.getElementById('tgStep2').style.display = 'block';
+                const hint = document.getElementById('tgStep2Hint');
+                if (hint) hint.innerText = `ส่งรหัสไปที่ ${phone} แล้ว! ตรวจดูรหัส 5 หลักในแชท Telegram`;
+                setTimeout(() => document.getElementById('tgCodeInput')?.focus(), 150);
             } catch (e) { err.innerText = e.message; err.style.display = 'block'; }
             finally { btn.disabled = false; btn.innerText = 'ขอรหัส OTP'; }
         }
@@ -2442,15 +2662,26 @@
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/telegram/verify-code`, { method: 'POST', headers, body: JSON.stringify({ code, password }) });
                 const result = await res.json();
-                if (!result.success) throw new Error(result.error);
+                if (!result.success) {
+                    if (result.needsPassword) {
+                        setTimeout(() => document.getElementById('tgPasswordInput')?.focus(), 120);
+                    }
+                    throw new Error(result.error);
+                }
+                tgHaptic('medium');
                 closeTelegramModal();
                 await loadUserAccounts();
+                showToastNotification('✅ เชื่อมต่อบัญชี Telegram สำเร็จ! กำลังดึงรายชื่อกลุ่มให้อัตโนมัติ...');
+                await syncTelegramGroups(true);
             } catch (e) { err.innerText = e.message; err.style.display = 'block'; }
             finally { btn.disabled = false; btn.innerText = 'ยืนยันและเชื่อมต่อ'; }
         }
 
-        async function syncTelegramGroups() {
-            if (!hasActiveLicense) return alert('⚠️ บัญชีของคุณยังไม่ได้รับการอนุมัติแพ็กเกจฟรี กรุณาติดต่อผู้ดูแล @huimin168 เพื่อเปิดสิทธิ์ก่อนครับ');
+        async function syncTelegramGroups(silent = false) {
+            if (!hasActiveLicense) {
+                if (!silent) alert('⚠️ บัญชีของคุณยังไม่ได้รับการอนุมัติแพ็กเกจฟรี กรุณาติดต่อผู้ดูแล @huimin168 เพื่อเปิดสิทธิ์ก่อนครับ');
+                return;
+            }
             try {
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/telegram/sync-groups`, { method: 'POST', headers });
@@ -2458,8 +2689,12 @@
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error || result.message);
                 await loadUserGroups();
-                alert(result.message);
-            } catch (e) { alert(e.message || 'เกิดข้อผิดพลาดในการดึงกลุ่ม'); }
+                if (silent) showToastNotification(`📁 ${result.message}`);
+                else alert(result.message);
+            } catch (e) {
+                if (silent) showToastNotification(`⚠️ ดึงกลุ่มอัตโนมัติไม่สำเร็จ: ${e.message || 'กรุณากดดึงกลุ่มเองอีกครั้ง'}`);
+                else alert(e.message || 'เกิดข้อผิดพลาดในการดึงกลุ่ม');
+            }
         }
 
         async function toggleGroup(id, group_id, is_selected, checkboxEl) {
