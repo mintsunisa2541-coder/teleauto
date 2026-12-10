@@ -125,6 +125,114 @@ const userStealthConfigs = new Map();
 const userFailedGroups = new Map();
 const loginClients = new Map();
 const adminNotifications = [];
+const hydratedUserConfigs = new Set();
+let isServerShuttingDown = false;
+let persistentQueueTableReady = true;
+let missingTableWarned = false;
+
+async function persistQueueState(userId, patch = {}) {
+    if (isServerShuttingDown || !persistentQueueTableReady || !userId) return;
+    try {
+        const q = userQueues.get(userId);
+        const loopHours = typeof patch.loop_hours === 'number'
+            ? patch.loop_hours
+            : (q ? (q.loopHours ?? 0) : (userLoopConfigs.get(userId) || 0));
+        const rotateCount = typeof patch.rotate_count === 'number'
+            ? patch.rotate_count
+            : (q ? (q.rotateCount ?? 1) : (userRotationConfigs.get(userId) || 1));
+        const stealthConfig = patch.stealth_config
+            ? sanitizeStealthConfig(patch.stealth_config, getUserStealthConfig(userId))
+            : (q && q.stealth ? q.stealth : getUserStealthConfig(userId));
+
+        const payload = {
+            user_id: userId,
+            is_running: typeof patch.is_running === 'boolean' ? patch.is_running : Boolean(q && q.isRunning),
+            loop_hours: Math.max(0, parseInt(loopHours, 10) || 0),
+            rotate_count: [1, 3, 5].includes(parseInt(rotateCount, 10)) ? parseInt(rotateCount, 10) : 1,
+            stealth_config: stealthConfig,
+            cycle_count: typeof patch.cycle_count === 'number' ? patch.cycle_count : (q ? (q.cycleCount || 1) : 1),
+            is_waiting_next_loop: typeof patch.is_waiting_next_loop === 'boolean'
+                ? patch.is_waiting_next_loop
+                : Boolean(q && q.isWaitingNextLoop),
+            next_run_at: typeof patch.next_run_at !== 'undefined'
+                ? patch.next_run_at
+                : (q && q.nextRunAt ? q.nextRunAt : null),
+            updated_at: new Date().toISOString()
+        };
+        if (typeof patch.username === 'string' && patch.username) {
+            payload.username = patch.username;
+        } else if (q && q.username) {
+            payload.username = q.username;
+        }
+
+        const { error } = await supabase
+            .from('user_queue_states')
+            .upsert(payload, { onConflict: 'user_id' });
+
+        if (error) {
+            const msg = String(error.message || '');
+            if (msg.includes('user_queue_states') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
+                persistentQueueTableReady = false;
+                if (!missingTableWarned) {
+                    missingTableWarned = true;
+                    console.warn('⚠️ ยังไม่พบตาราง user_queue_states ใน Supabase — กรุณารันคำสั่ง SQL เพื่อเปิดใช้งานระบบ Auto-Resume กันคิวหลุด');
+                }
+            } else {
+                console.error('persistQueueState error:', error.message);
+            }
+        }
+    } catch (err) {
+        console.error('persistQueueState exception:', err.message);
+    }
+}
+
+async function markQueueStoppedInDB(userId, extraPatch = {}) {
+    if (isServerShuttingDown || !userId) return;
+    await persistQueueState(userId, {
+        is_running: false,
+        is_waiting_next_loop: false,
+        next_run_at: null,
+        ...extraPatch
+    });
+}
+
+async function deleteQueueStateFromDB(userId) {
+    if (!persistentQueueTableReady || !userId) return;
+    try {
+        await supabase.from('user_queue_states').delete().eq('user_id', userId);
+    } catch (e) {}
+}
+
+async function hydrateUserConfigFromDB(userId) {
+    if (!persistentQueueTableReady || !userId || hydratedUserConfigs.has(userId)) return;
+    hydratedUserConfigs.add(userId);
+    try {
+        const { data, error } = await supabase
+            .from('user_queue_states')
+            .select('loop_hours, rotate_count, stealth_config')
+            .eq('user_id', userId)
+            .maybeSingle();
+
+        if (error) {
+            const msg = String(error.message || '');
+            if (msg.includes('user_queue_states') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
+                persistentQueueTableReady = false;
+            }
+            return;
+        }
+        if (data) {
+            if (!userLoopConfigs.has(userId) && typeof data.loop_hours === 'number') {
+                userLoopConfigs.set(userId, Math.max(0, data.loop_hours));
+            }
+            if (!userRotationConfigs.has(userId) && [1, 3, 5].includes(data.rotate_count)) {
+                userRotationConfigs.set(userId, data.rotate_count);
+            }
+            if (!userStealthConfigs.has(userId) && data.stealth_config && typeof data.stealth_config === 'object') {
+                userStealthConfigs.set(userId, sanitizeStealthConfig(data.stealth_config, getDefaultStealthConfig()));
+            }
+        }
+    } catch (e) {}
+}
 
 const HUMAN_PROFILES = {
     balanced: {
@@ -771,15 +879,18 @@ app.get('/api/license/status', authenticateUser, async (req, res) => {
     }
 });
 
-app.post('/api/loop/config', authenticateUser, (req, res) => {
+app.post('/api/loop/config', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const loopHours = Math.max(0, parseInt(req.body.loopHours, 10) || 0);
     userLoopConfigs.set(userId, loopHours);
+    hydratedUserConfigs.add(userId);
 
     const queue = userQueues.get(userId);
     if (queue) {
         queue.loopHours = loopHours;
     }
+
+    persistQueueState(userId, { loop_hours: loopHours, username: (req.user.email || '').split('@')[0] });
 
     return res.json({
         success: true,
@@ -790,17 +901,20 @@ app.post('/api/loop/config', authenticateUser, (req, res) => {
     });
 });
 
-app.post('/api/rotation/config', authenticateUser, (req, res) => {
+app.post('/api/rotation/config', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const rotateCount = [1, 3, 5].includes(parseInt(req.body.rotateCount, 10))
         ? parseInt(req.body.rotateCount, 10)
         : 1;
     userRotationConfigs.set(userId, rotateCount);
+    hydratedUserConfigs.add(userId);
 
     const queue = userQueues.get(userId);
     if (queue) {
         queue.rotateCount = rotateCount;
     }
+
+    persistQueueState(userId, { rotate_count: rotateCount, username: (req.user.email || '').split('@')[0] });
 
     return res.json({
         success: true,
@@ -811,16 +925,19 @@ app.post('/api/rotation/config', authenticateUser, (req, res) => {
     });
 });
 
-app.post('/api/stealth/config', authenticateUser, (req, res) => {
+app.post('/api/stealth/config', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const current = getUserStealthConfig(userId);
     const updated = sanitizeStealthConfig(req.body || {}, current);
     userStealthConfigs.set(userId, updated);
+    hydratedUserConfigs.add(userId);
 
     const queue = userQueues.get(userId);
     if (queue) {
         queue.stealth = updated;
     }
+
+    persistQueueState(userId, { stealth_config: updated, username: (req.user.email || '').split('@')[0] });
 
     const profile = HUMAN_PROFILES[updated.humanMode] || HUMAN_PROFILES.stealth;
     return res.json({
@@ -932,6 +1049,7 @@ app.post('/api/admin/revoke-license', authenticateUser, requireAdmin, async (req
             queue.loopHours = 0;
             userQueues.delete(targetUserId);
         }
+        await markQueueStoppedInDB(targetUserId, { loop_hours: 0 });
 
         const { error } = await supabase
             .from('licenses')
@@ -989,7 +1107,9 @@ app.post('/api/admin/delete-user', authenticateUser, requireAdmin, async (req, r
         userRotationConfigs.delete(targetUserId);
         userStealthConfigs.delete(targetUserId);
         userFailedGroups.delete(targetUserId);
+        hydratedUserConfigs.delete(targetUserId);
         loginClients.delete(targetUserId);
+        await deleteQueueStateFromDB(targetUserId);
 
         await supabase.from('execution_logs').delete().eq('user_id', targetUserId);
         await supabase.from('groups').delete().eq('user_id', targetUserId);
@@ -1147,6 +1267,7 @@ app.delete('/api/telegram/disconnect', authenticateUser, async (req, res) => {
         }
 
         userFailedGroups.delete(userId);
+        await markQueueStoppedInDB(userId, { loop_hours: 0 });
         await supabase.from('groups').delete().eq('user_id', userId);
         const { error } = await supabase.from('accounts').delete().eq('user_id', userId);
 
@@ -1387,6 +1508,7 @@ app.post('/api/queue/reset', authenticateUser, async (req, res) => {
             return res.status(400).json({ success: false, message: 'กรุณากด STOP ก่อนรีเซ็ตคิว' });
         }
         userQueues.delete(userId);
+        await markQueueStoppedInDB(userId, { cycle_count: 1 });
         await supabase
             .from('groups')
             .update({ last_sent_at: null })
@@ -1453,8 +1575,10 @@ app.get('/api/telegram/saved-messages', authenticateUser, async (req, res) => {
     }
 });
 
-app.get('/api/status', authenticateUser, (req, res) => {
+app.get('/api/status', authenticateUser, async (req, res) => {
     const userId = req.user.id;
+    await hydrateUserConfigFromDB(userId);
+
     const queue = userQueues.get(userId);
     const savedLoopHours = userLoopConfigs.get(userId) || 0;
     const savedRotateCount = userRotationConfigs.get(userId) || 1;
@@ -1470,13 +1594,16 @@ app.get('/api/status', authenticateUser, (req, res) => {
                 total: 0,
                 currentGroup: '-',
                 nextDelay: 0,
+                isRunning: false,
                 isPaused: false,
                 loopHours: savedLoopHours,
                 rotateCount: savedRotateCount,
                 stealth: savedStealth,
                 isWaitingNextLoop: false,
                 isOnBreak: false,
-                cycleCount: 1
+                cycleCount: 1,
+                autoResumed: false,
+                persistentReady: persistentQueueTableReady
             }
         });
     }
@@ -1490,13 +1617,16 @@ app.get('/api/status', authenticateUser, (req, res) => {
             total: queue.total,
             currentGroup: queue.currentGroup || '-',
             nextDelay: queue.nextDelay || 0,
+            isRunning: Boolean(queue.isRunning),
             isPaused: !queue.isRunning && queue.targets.length > 0,
             loopHours: queue.loopHours ?? savedLoopHours,
             rotateCount: queue.rotateCount ?? savedRotateCount,
             stealth: queue.stealth ?? savedStealth,
             isWaitingNextLoop: Boolean(queue.isWaitingNextLoop),
             isOnBreak: Boolean(queue.isOnBreak),
-            cycleCount: queue.cycleCount || 1
+            cycleCount: queue.cycleCount || 1,
+            autoResumed: Boolean(queue.autoResumed),
+            persistentReady: persistentQueueTableReady
         }
     });
 });
@@ -1518,8 +1648,723 @@ app.get('/api/logs', authenticateUser, async (req, res) => {
     }
 });
 
+// ================= REUSABLE PERSISTENT QUEUE WORKER =================
+
+function launchQueueWorker(userId, queueState, runUname, options = {}) {
+    const initialWaitSeconds = Math.max(0, parseInt(options.initialWaitSeconds, 10) || 0);
+
+    (async () => {
+        let lastPickedPostId = null;
+        let lastDelaySec = 0;
+
+        // กรณีกู้คืนคิวหลังเซิร์ฟเวอร์รีสตาร์ทขณะที่กำลังนับถอยหลังรอรอบ Auto-Loop ถัดไป
+        if (initialWaitSeconds > 0 && queueState.isRunning) {
+            queueState.isWaitingNextLoop = true;
+            const waitMins = Math.max(1, Math.round(initialWaitSeconds / 60));
+            queueState.currentGroup = `♻️ กู้คืนคิวหลังรีสตาร์ท • รอรอบที่ ${queueState.cycleCount + 1} ในอีก ~${waitMins} นาที`;
+
+            await sleepInterruptible(initialWaitSeconds, queueState, () => {
+                const updatedLoop = userLoopConfigs.get(userId) ?? queueState.loopHours ?? 0;
+                if (updatedLoop <= 0) {
+                    queueState.isRunning = false;
+                    return false;
+                }
+                return true;
+            });
+
+            queueState.isWaitingNextLoop = false;
+            queueState.nextRunAt = null;
+
+            if (!queueState.isRunning) {
+                if (!isServerShuttingDown) {
+                    queueState.currentGroup = '- หยุดระบบ Auto-Loop เรียบร้อย -';
+                    queueState.nextDelay = 0;
+                    userQueues.delete(userId);
+                    await markQueueStoppedInDB(userId);
+                }
+                return;
+            }
+
+            await supabase
+                .from('groups')
+                .update({ last_sent_at: null })
+                .eq('user_id', userId)
+                .eq('is_selected', true);
+
+            const { data: nextGroups } = await supabase
+                .from('groups')
+                .select('*')
+                .eq('user_id', userId)
+                .eq('is_selected', true)
+                .order('group_name', { ascending: true });
+
+            if (!nextGroups || nextGroups.length === 0) {
+                queueState.isRunning = false;
+                queueState.currentGroup = '- ไม่พบกลุ่มที่เลือกไว้สำหรับรอบถัดไป -';
+                queueState.nextDelay = 0;
+                userQueues.delete(userId);
+                await markQueueStoppedInDB(userId);
+                return;
+            }
+
+            const nextStealth = getUserStealthConfig(userId);
+            queueState.cycleCount++;
+            queueState.targets = nextStealth.shuffleGroups ? shuffleArray(nextGroups) : [...nextGroups];
+            queueState.total = nextGroups.length;
+            queueState.sent = 0;
+            queueState.failed = 0;
+            queueState.nextDelay = 0;
+
+            await persistQueueState(userId, {
+                is_running: true,
+                is_waiting_next_loop: false,
+                next_run_at: null,
+                cycle_count: queueState.cycleCount,
+                username: runUname
+            });
+        }
+
+        while (queueState.isRunning) {
+            const licCheck = await checkUserLicenseValid(userId);
+            if (!licCheck.valid) {
+                queueState.isRunning = false;
+                queueState.currentGroup = '- หยุดทำงานอัตโนมัติเนื่องจากสิทธิ์ VIP หมดอายุ -';
+                queueState.nextDelay = 0;
+                await markQueueStoppedInDB(userId);
+                break;
+            }
+
+            // ตรวจสอบช่วงเวลาพักตอนดึก (01:00 - 07:00 น. เวลาไทย) ก่อนเริ่มรอบ
+            const preStealth = getUserStealthConfig(userId);
+            queueState.stealth = preStealth;
+            if (preStealth.quietHours) {
+                const quietWaitSec = getQuietHoursWaitSeconds(1, 7);
+                if (quietWaitSec > 0) {
+                    const quietMins = Math.round(quietWaitSec / 60);
+                    queueState.isOnBreak = true;
+                    queueState.currentGroup = `🌙 พักช่วงดึกอัตโนมัติ (01:00–07:00 น.) • จะเริ่มส่งต่อใน ~${quietMins} นาที`;
+                    await supabase.from('execution_logs').insert({
+                        user_id: userId,
+                        group_name: 'QUIET HOURS (พักช่วงดึก)',
+                        status: 'success',
+                        message: `เข้าสู่ช่วงเวลาพักตอนดึก (01:00–07:00 น.) ระบบหยุดพักอัตโนมัติ ~${quietMins} นาที แล้วจะตื่นมาส่งต่อตอนเช้า`
+                    });
+                    const ok = await sleepInterruptible(quietWaitSec, queueState, () => getUserStealthConfig(userId).quietHours !== false);
+                    queueState.isOnBreak = false;
+                    if (!queueState.isRunning) break;
+                    if (!ok) continue;
+                }
+            }
+
+            const { data: freshAcc } = await supabase
+                .from('accounts')
+                .select('*')
+                .eq('user_id', userId)
+                .eq('is_active', true)
+                .maybeSingle();
+
+            if (!freshAcc) {
+                queueState.isRunning = false;
+                queueState.currentGroup = '- ไม่พบบัญชี Telegram ที่เชื่อมต่อ -';
+                await markQueueStoppedInDB(userId);
+                break;
+            }
+
+            const client = new TelegramClient(
+                new StringSession(freshAcc.session_string),
+                TELEGRAM_API_ID,
+                TELEGRAM_API_HASH,
+                { connectionRetries: 5 }
+            );
+
+            let sentInBurst = 0;
+            const initProfile = HUMAN_PROFILES[getUserStealthConfig(userId).humanMode] || HUMAN_PROFILES.stealth;
+            let nextBreakAfter = randInt(initProfile.batchMin, initProfile.batchMax);
+            let interruptedForQuietHours = false;
+            let shouldReconnectRetry = false;
+            let networkRetryCount = queueState._netRetries || 0;
+
+            try {
+                await client.connect();
+                await setAccountOnlineStatus(client, true);
+                const realPosts = await getLatestSavedPosts(client);
+
+                if (realPosts.length === 0) {
+                    queueState.isRunning = false;
+                    queueState.currentGroup = '- ไม่พบโพสต์ใน Saved Messages กรุณาส่งข้อความหรือรูปใหม่ -';
+                    await markQueueStoppedInDB(userId);
+                    await client.disconnect();
+                    break;
+                }
+
+                while (queueState.isRunning && queueState.targets.length > 0) {
+                    const liveStealth = getUserStealthConfig(userId);
+                    queueState.stealth = liveStealth;
+                    const profile = HUMAN_PROFILES[liveStealth.humanMode] || HUMAN_PROFILES.stealth;
+
+                    // ถ้าเปิดโหมดพักช่วงดึกและเข้าสู่ตี 1 ระหว่างส่ง ให้ตัดไปพักแบบไม่ถือสายค้าง
+                    if (liveStealth.quietHours && getQuietHoursWaitSeconds(1, 7) > 0) {
+                        await setAccountOnlineStatus(client, false);
+                        interruptedForQuietHours = true;
+                        break;
+                    }
+
+                    const target = queueState.targets.shift();
+
+                    const currentRotateCount = userRotationConfigs.get(userId) ?? queueState.rotateCount ?? 1;
+                    const postPool = realPosts.slice(0, currentRotateCount);
+
+                    let candidates = postPool;
+                    if (postPool.length > 1 && lastPickedPostId !== null) {
+                        const filtered = postPool.filter(p => p.id !== lastPickedPostId);
+                        if (filtered.length > 0) candidates = filtered;
+                    }
+                    const chosenIndex = Math.floor(Math.random() * candidates.length);
+                    const chosenPost = candidates[chosenIndex];
+                    lastPickedPostId = chosenPost.id;
+
+                    const poolRank = postPool.findIndex(p => p.id === chosenPost.id) + 1;
+                    const postTag = postPool.length > 1 ? ` • โพสต์ชุดที่ ${poolRank}/${postPool.length}` : '';
+
+                    // จำลองคนเปิดกลุ่มและกำลังพิมพ์ 2–6 วินาทีก่อนส่งจริง
+                    queueState.currentGroup = `✍️ กำลังเตรียมส่ง [รอบ ${queueState.cycleCount}${postTag}] ${target.group_name}`;
+                    await simulateHumanBeforeSend(client, target.group_id, profile, queueState);
+                    if (!queueState.isRunning) {
+                        queueState.targets.unshift(target);
+                        break;
+                    }
+
+                    queueState.currentGroup = `[รอบที่ ${queueState.cycleCount}${postTag}] ${target.group_name}`;
+
+                    try {
+                        const forwardOpts = {
+                            messages: [chosenPost.id],
+                            fromPeer: 'me'
+                        };
+                        if (liveStealth.hideForward) {
+                            forwardOpts.dropAuthor = true;
+                        }
+
+                        try {
+                            await client.forwardMessages(target.group_id, forwardOpts);
+                        } catch (fwdErr) {
+                            const fMsg = String(fwdErr.message || '');
+                            if (liveStealth.hideForward && (fMsg.includes('DROP_AUTHOR') || fMsg.includes('FORWARD'))) {
+                                await client.forwardMessages(target.group_id, {
+                                    messages: [chosenPost.id],
+                                    fromPeer: 'me'
+                                });
+                            } else {
+                                throw fwdErr;
+                            }
+                        }
+
+                        queueState._netRetries = 0;
+                        networkRetryCount = 0;
+                        queueState.sent++;
+                        sentInBurst++;
+                        clearFailedGroup(userId, target.group_id);
+                        await supabase
+                            .from('groups')
+                            .update({ last_sent_at: new Date().toISOString() })
+                            .eq('user_id', userId)
+                            .eq('group_id', target.group_id);
+
+                        const modeNote = liveStealth.hideForward ? 'ส่งแบบเนียน (ไร้ป้าย Forward)' : 'ฟอร์เวิร์ดสำเร็จ';
+                        await supabase.from('execution_logs').insert({
+                            user_id: userId,
+                            group_name: target.group_name,
+                            status: 'success',
+                            message: `[รอบ ${queueState.cycleCount}${postTag}] ${modeNote}: ${target.group_name}`
+                        });
+                    } catch (sendErr) {
+                        const errMsg = sendErr.message || '';
+                        const floodSec = parseFloodWaitSeconds(sendErr);
+                        const slowModeSec = parseSlowModeSeconds(sendErr);
+
+                        if (floodSec !== null) {
+                            queueState.targets.unshift(target);
+                            await setAccountOnlineStatus(client, false);
+
+                            if (floodSec <= 900) {
+                                const coolSec = floodSec + randInt(20, 45);
+                                queueState.isOnBreak = true;
+                                queueState.currentGroup = `🛡️ ติด FloodWait (${floodSec} วิ) • พักคูลดาวน์อัตโนมัติ ${coolSec} วิ แล้วส่งต่อเอง`;
+                                await supabase.from('execution_logs').insert({
+                                    user_id: userId,
+                                    group_name: target.group_name,
+                                    status: 'error',
+                                    message: `🛡️ ระบบตรวจพบ FloodWait ${floodSec} วิ • พักคูลดาวน์อัตโนมัติ ${coolSec} วิ เพื่อเซฟบัญชีแล้วส่งต่อเอง`
+                                });
+
+                                await sleepInterruptible(coolSec, queueState);
+                                queueState.isOnBreak = false;
+                                if (!queueState.isRunning) break;
+                                await setAccountOnlineStatus(client, true);
+                                sentInBurst = 0;
+                                nextBreakAfter = randInt(profile.batchMin, profile.batchMax);
+                                continue;
+                            } else {
+                                queueState.isRunning = false;
+                                queueState.currentGroup = `- ติด FloodWait นาน (${Math.ceil(floodSec / 60)} นาที) หยุดพักบัญชีอัตโนมัติเพื่อความปลอดภัย -`;
+                                await markQueueStoppedInDB(userId);
+                                pushAdminNotification('แจ้งเตือน FloodWait ยาว', `ผู้ใช้ ${runUname} ติด FloodWait ${floodSec} วิ ที่กลุ่ม ${target.group_name}`);
+                                await supabase.from('execution_logs').insert({
+                                    user_id: userId,
+                                    group_name: target.group_name,
+                                    status: 'error',
+                                    message: `หยุดพักบัญชีอัตโนมัติเนื่องจาก FloodWait นาน ${floodSec} วิ (คิวคงเหลือ ${queueState.targets.length} กลุ่ม)`
+                                });
+                                break;
+                            }
+                        }
+
+                        if (errMsg.includes('TIMEOUT') || errMsg.includes('DISCONNECTED')) {
+                            queueState.targets.unshift(target);
+                            if (networkRetryCount < 2 && queueState.isRunning && !isServerShuttingDown) {
+                                queueState._netRetries = networkRetryCount + 1;
+                                shouldReconnectRetry = true;
+                                queueState.isOnBreak = true;
+                                queueState.currentGroup = `🔄 สัญญาณหลุดชั่วคราว • เชื่อมต่อใหม่ใน 25 วิ (ครั้งที่ ${queueState._netRetries}/2)`;
+                                await supabase.from('execution_logs').insert({
+                                    user_id: userId,
+                                    group_name: target.group_name,
+                                    status: 'error',
+                                    message: `🔄 สัญญาณเชื่อมต่อหลุดชั่วคราว (${errMsg}) ระบบจะต่อสายส่งต่ออัตโนมัติใน 25 วิ`
+                                });
+                                await sleepInterruptible(25, queueState);
+                                queueState.isOnBreak = false;
+                                break;
+                            }
+
+                            queueState.isRunning = false;
+                            queueState.currentGroup = `- หยุดชั่วคราวเนื่องจากระบบเครือข่าย (${errMsg}) กด RUN เพื่อส่งต่อได้ทันที -`;
+                            await markQueueStoppedInDB(userId);
+                            await supabase.from('execution_logs').insert({
+                                user_id: userId,
+                                group_name: target.group_name,
+                                status: 'error',
+                                message: `หยุดชั่วคราว (คิวคงเหลือ ${queueState.targets.length} กลุ่ม): ${errMsg}`
+                            });
+                            break;
+                        }
+
+                        queueState.failed++;
+                        const errInfo = classifySendError(errMsg, slowModeSec);
+                        const shouldAutoUncheck = Boolean(liveStealth.autoSkipBadGroups && errInfo.isPermanent);
+
+                        const groupErrUpdate = {
+                            last_sent_at: new Date().toISOString(),
+                            updated_at: new Date()
+                        };
+                        if (shouldAutoUncheck) {
+                            groupErrUpdate.is_selected = false;
+                            clearFailedGroup(userId, target.group_id);
+                        } else {
+                            recordFailedGroup(userId, target.group_id, target.group_name, errInfo.reason, errInfo.isPermanent);
+                        }
+
+                        await supabase
+                            .from('groups')
+                            .update(groupErrUpdate)
+                            .eq('user_id', userId)
+                            .eq('group_id', target.group_id);
+
+                        const autoUncheckNote = shouldAutoUncheck
+                            ? ' • 🧹 ติ๊กออกอัตโนมัติแล้ว (ไม่เสียรอบยิงซ้ำ)'
+                            : (errInfo.isPermanent ? ' (แนะนำให้กดติ๊กออก)' : '');
+
+                        await supabase.from('execution_logs').insert({
+                            user_id: userId,
+                            group_name: target.group_name,
+                            status: 'error',
+                            message: `[รอบ ${queueState.cycleCount}] ส่งไม่สำเร็จ: ${errInfo.reason}${autoUncheckNote}`
+                        });
+                    }
+
+                    if (queueState.targets.length > 0 && queueState.isRunning) {
+                        // พักเบรกยาวแบบคนจริง (Coffee Break) ทุก 5–14 กลุ่มตามโหมดความเนียน
+                        if (sentInBurst >= nextBreakAfter) {
+                            const breakSec = randInt(profile.breakMinSec, profile.breakMaxSec);
+                            const breakMins = (breakSec / 60).toFixed(1);
+                            queueState.isOnBreak = true;
+                            queueState.currentGroup = `☕ พักเบรกเซฟบัญชี ~${breakMins} นาที (หลังส่งครบชุด ${sentInBurst} กลุ่ม)`;
+
+                            await setAccountOnlineStatus(client, false);
+                            await supabase.from('execution_logs').insert({
+                                user_id: userId,
+                                group_name: 'SMART COFFEE BREAK',
+                                status: 'success',
+                                message: `☕ พักเบรกเซฟบัญชี ${breakSec} วิ (~${breakMins} นาที) หลังส่งครบ ${sentInBurst} กลุ่ม เพื่อเลียนแบบพฤติกรรมมนุษย์`
+                            });
+
+                            await sleepInterruptible(breakSec, queueState);
+                            queueState.isOnBreak = false;
+                            sentInBurst = 0;
+                            nextBreakAfter = randInt(profile.batchMin, profile.batchMax);
+                            if (queueState.isRunning) {
+                                await setAccountOnlineStatus(client, true);
+                            }
+                        } else {
+                            // พักสุ่มแบบระฆังคว่ำ + Long-Tail ระหว่างกลุ่ม
+                            const delaySeconds = getHumanDelaySeconds(liveStealth.humanMode, lastDelaySec);
+                            lastDelaySec = delaySeconds;
+                            await sleepInterruptible(delaySeconds, queueState);
+                        }
+                    }
+                }
+
+                await setAccountOnlineStatus(client, false);
+            } catch (connectErr) {
+                console.error(`Queue worker connect error for ${userId}:`, connectErr.message);
+                if (networkRetryCount < 2 && queueState.isRunning && !isServerShuttingDown) {
+                    queueState._netRetries = networkRetryCount + 1;
+                    shouldReconnectRetry = true;
+                    queueState.isOnBreak = true;
+                    queueState.currentGroup = `🔄 เชื่อมต่อ Telegram ไม่สำเร็จ • ลองใหม่ใน 30 วิ (ครั้งที่ ${queueState._netRetries}/2)`;
+                    await sleepInterruptible(30, queueState);
+                    queueState.isOnBreak = false;
+                } else {
+                    queueState.isRunning = false;
+                    queueState.currentGroup = `- เชื่อมต่อ Telegram ไม่สำเร็จ (${connectErr.message}) -`;
+                    await markQueueStoppedInDB(userId);
+                }
+            } finally {
+                await client.disconnect().catch(() => {});
+            }
+
+            if ((interruptedForQuietHours || shouldReconnectRetry) && queueState.isRunning) {
+                continue;
+            }
+
+            // หากเซิร์ฟเวอร์กำลังรีสตาร์ท ห้ามเขียนทับ is_running = false ในฐานข้อมูล เพื่อให้กู้คืนต่อได้ทันที
+            if (isServerShuttingDown) {
+                break;
+            }
+
+            if (queueState.targets.length === 0) {
+                await supabase
+                    .from('groups')
+                    .update({ last_sent_at: null })
+                    .eq('user_id', userId)
+                    .eq('is_selected', true);
+
+                const currentLoopHours = userLoopConfigs.get(userId) ?? queueState.loopHours ?? 0;
+
+                if (queueState.isRunning && currentLoopHours > 0) {
+                    queueState.isWaitingNextLoop = true;
+
+                    // สุ่มเวลาพักรอบ Auto-Loop กว้างขึ้น (±25% สูงสุด 40 นาที) ไม่ให้ซ้ำนาทีเดิม
+                    const baseSeconds = currentLoopHours * 3600;
+                    const jitterRange = Math.min(2400, Math.floor(baseSeconds * 0.25));
+                    const randomJitter = randInt(-jitterRange, jitterRange);
+                    const waitSeconds = Math.max(600, baseSeconds + randomJitter);
+                    const waitMins = Math.round(waitSeconds / 60);
+                    const nextRunAtIso = new Date(Date.now() + waitSeconds * 1000).toISOString();
+                    queueState.nextRunAt = nextRunAtIso;
+
+                    await persistQueueState(userId, {
+                        is_running: true,
+                        is_waiting_next_loop: true,
+                        next_run_at: nextRunAtIso,
+                        cycle_count: queueState.cycleCount,
+                        loop_hours: currentLoopHours,
+                        username: runUname
+                    });
+
+                    queueState.currentGroup = `🔁 เสร็จสิ้นรอบที่ ${queueState.cycleCount} • พักแบบสุ่ม ~${waitMins} นาที ก่อนเริ่มรอบที่ ${queueState.cycleCount + 1}`;
+
+                    await supabase.from('execution_logs').insert({
+                        user_id: userId,
+                        group_name: 'AUTO-LOOP (SMART JITTER)',
+                        status: 'success',
+                        message: `ครบกำหนดรอบที่ ${queueState.cycleCount} ระบบออฟไลน์พักแบบสุ่ม ${waitMins} นาที แล้วจะสลับลำดับกลุ่มยิงรอบถัดไปอัตโนมัติ`
+                    });
+
+                    await sleepInterruptible(waitSeconds, queueState, () => {
+                        const updatedLoop = userLoopConfigs.get(userId) ?? currentLoopHours;
+                        if (updatedLoop <= 0) {
+                            queueState.isRunning = false;
+                            return false;
+                        }
+                        return true;
+                    });
+
+                    if (isServerShuttingDown) {
+                        break;
+                    }
+
+                    queueState.isWaitingNextLoop = false;
+                    queueState.nextRunAt = null;
+
+                    if (!queueState.isRunning) {
+                        queueState.currentGroup = '- หยุดระบบ Auto-Loop เรียบร้อย -';
+                        queueState.nextDelay = 0;
+                        userQueues.delete(userId);
+                        await markQueueStoppedInDB(userId);
+                        break;
+                    }
+
+                    const { data: nextGroups } = await supabase
+                        .from('groups')
+                        .select('*')
+                        .eq('user_id', userId)
+                        .eq('is_selected', true)
+                        .order('group_name', { ascending: true });
+
+                    if (!nextGroups || nextGroups.length === 0) {
+                        queueState.isRunning = false;
+                        queueState.currentGroup = '- ไม่พบกลุ่มที่เลือกไว้สำหรับรอบถัดไป -';
+                        queueState.nextDelay = 0;
+                        userQueues.delete(userId);
+                        await markQueueStoppedInDB(userId);
+                        break;
+                    }
+
+                    const nextStealth = getUserStealthConfig(userId);
+                    queueState.cycleCount++;
+                    queueState.targets = nextStealth.shuffleGroups ? shuffleArray(nextGroups) : [...nextGroups];
+                    queueState.total = nextGroups.length;
+                    queueState.sent = 0;
+                    queueState.failed = 0;
+                    queueState.nextDelay = 0;
+
+                    await persistQueueState(userId, {
+                        is_running: true,
+                        is_waiting_next_loop: false,
+                        next_run_at: null,
+                        cycle_count: queueState.cycleCount,
+                        loop_hours: currentLoopHours,
+                        username: runUname
+                    });
+                } else {
+                    queueState.isRunning = false;
+                    queueState.currentGroup = '- เสร็จสิ้นรอบการส่งทั้งหมด -';
+                    queueState.nextDelay = 0;
+                    userQueues.delete(userId);
+                    await markQueueStoppedInDB(userId, { cycle_count: 1 });
+                    break;
+                }
+            } else {
+                queueState.isRunning = false;
+                queueState.currentGroup = `- หยุดชั่วคราว (ค้างส่งอีก ${queueState.targets.length} กลุ่ม) -`;
+                queueState.nextDelay = 0;
+                await markQueueStoppedInDB(userId);
+                break;
+            }
+        }
+    })().catch(async (err) => {
+        console.error(`Queue worker fatal error for ${userId}:`, err);
+        queueState.isRunning = false;
+        queueState.nextDelay = 0;
+        if (!isServerShuttingDown) {
+            await markQueueStoppedInDB(userId);
+        }
+    });
+}
+
+async function autoResumeSavedQueues() {
+    try {
+        const { data: savedRows, error } = await supabase
+            .from('user_queue_states')
+            .select('*')
+            .eq('is_running', true);
+
+        if (error) {
+            const msg = String(error.message || '');
+            if (msg.includes('user_queue_states') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
+                persistentQueueTableReady = false;
+                console.warn('⚠️ ยังไม่พบตาราง user_queue_states ใน Supabase — ระบบทำงานได้ปกติแต่ยังไม่สามารถ Auto-Resume หลังรีสตาร์ท');
+            } else {
+                console.error('autoResumeSavedQueues error:', error.message);
+            }
+            return;
+        }
+
+        if (!savedRows || savedRows.length === 0) {
+            console.log('✅ Auto-Resume พร้อมใช้งาน (ไม่มีคิวที่ค้างรันจากรอบก่อน)');
+            return;
+        }
+
+        console.log(`♻️ พบคิวที่เปิดค้างไว้ ${savedRows.length} บัญชี กำลังกู้คืนอัตโนมัติ...`);
+        const resumedNames = [];
+
+        for (const row of savedRows) {
+            if (isServerShuttingDown) break;
+            const userId = row.user_id;
+            const runUname = row.username || 'member';
+
+            // ข้ามถ้าผู้ใช้กด RUN เองไปแล้ว
+            const existing = userQueues.get(userId);
+            if (existing && existing.isRunning) continue;
+
+            const licCheck = await checkUserLicenseValid(userId);
+            if (!licCheck.valid) {
+                await markQueueStoppedInDB(userId);
+                continue;
+            }
+
+            const { data: acc } = await supabase
+                .from('accounts')
+                .select('user_id')
+                .eq('user_id', userId)
+                .eq('is_active', true)
+                .maybeSingle();
+
+            if (!acc) {
+                await markQueueStoppedInDB(userId);
+                continue;
+            }
+
+            const loopHours = Math.max(0, parseInt(row.loop_hours, 10) || 0);
+            const rotateCount = [1, 3, 5].includes(parseInt(row.rotate_count, 10)) ? parseInt(row.rotate_count, 10) : 1;
+            const stealth = sanitizeStealthConfig(row.stealth_config || {}, getDefaultStealthConfig());
+
+            userLoopConfigs.set(userId, loopHours);
+            userRotationConfigs.set(userId, rotateCount);
+            userStealthConfigs.set(userId, stealth);
+            hydratedUserConfigs.add(userId);
+
+            // กรณีที่ 1: เซิร์ฟเวอร์รีสตาร์ทระหว่างที่กำลังนับถอยหลังรอรอบ Auto-Loop ถัดไป
+            if (row.is_waiting_next_loop && row.next_run_at && loopHours > 0) {
+                const remainSec = Math.floor((new Date(row.next_run_at).getTime() - Date.now()) / 1000);
+                if (remainSec > 15) {
+                    const queueState = {
+                        isRunning: true,
+                        targets: [],
+                        total: 0,
+                        sent: 0,
+                        failed: 0,
+                        currentGroup: `♻️ กู้คืนคิวอัตโนมัติ • รอรอบที่ ${(row.cycle_count || 1) + 1}`,
+                        nextDelay: remainSec,
+                        nextRunAt: row.next_run_at,
+                        loopHours,
+                        rotateCount,
+                        stealth,
+                        isWaitingNextLoop: true,
+                        isOnBreak: false,
+                        cycleCount: row.cycle_count || 1,
+                        username: runUname,
+                        autoResumed: true
+                    };
+                    userQueues.set(userId, queueState);
+
+                    await supabase.from('execution_logs').insert({
+                        user_id: userId,
+                        group_name: 'AUTO-RESUME (กันคิวหลุด)',
+                        status: 'success',
+                        message: `♻️ ระบบกู้คืนสถานะ Auto-Loop อัตโนมัติหลังเซิร์ฟเวอร์รีสตาร์ท (เริ่มรอบที่ ${queueState.cycleCount + 1} ในอีก ~${Math.max(1, Math.round(remainSec / 60))} นาที)`
+                    });
+
+                    launchQueueWorker(userId, queueState, runUname, { initialWaitSeconds: remainSec });
+                    resumedNames.push(runUname);
+                    await new Promise(r => setTimeout(r, 2500));
+                    continue;
+                }
+            }
+
+            // กรณีที่ 2: เซิร์ฟเวอร์รีสตาร์ทกลางรอบส่ง หรือถึงเวลาเริ่มรอบ Auto-Loop ถัดไปแล้ว
+            const { data: allSelectedGroups } = await supabase
+                .from('groups')
+                .select('*')
+                .eq('user_id', userId)
+                .eq('is_selected', true)
+                .order('group_name', { ascending: true });
+
+            if (!allSelectedGroups || allSelectedGroups.length === 0) {
+                await markQueueStoppedInDB(userId);
+                continue;
+            }
+
+            let pendingGroups = [];
+            let nextCycleCount = row.cycle_count || 1;
+
+            if (row.is_waiting_next_loop && loopHours > 0) {
+                await supabase
+                    .from('groups')
+                    .update({ last_sent_at: null })
+                    .eq('user_id', userId)
+                    .eq('is_selected', true);
+                pendingGroups = allSelectedGroups;
+                nextCycleCount++;
+            } else {
+                pendingGroups = allSelectedGroups.filter(g => !g.last_sent_at);
+                if (pendingGroups.length === 0) {
+                    if (loopHours > 0) {
+                        await supabase
+                            .from('groups')
+                            .update({ last_sent_at: null })
+                            .eq('user_id', userId)
+                            .eq('is_selected', true);
+                        pendingGroups = allSelectedGroups;
+                        nextCycleCount++;
+                    } else {
+                        await markQueueStoppedInDB(userId, { cycle_count: 1 });
+                        continue;
+                    }
+                }
+            }
+
+            const orderedTargets = stealth.shuffleGroups ? shuffleArray(pendingGroups) : [...pendingGroups];
+            const alreadyDone = allSelectedGroups.length - pendingGroups.length;
+
+            const queueState = {
+                isRunning: true,
+                targets: orderedTargets,
+                total: allSelectedGroups.length,
+                sent: alreadyDone,
+                failed: 0,
+                currentGroup: `♻️ กู้คืนคิวอัตโนมัติ (กำลังส่งต่ออีก ${orderedTargets.length} กลุ่ม)`,
+                nextDelay: 0,
+                nextRunAt: null,
+                loopHours,
+                rotateCount,
+                stealth,
+                isWaitingNextLoop: false,
+                isOnBreak: false,
+                cycleCount: nextCycleCount,
+                username: runUname,
+                autoResumed: true
+            };
+            userQueues.set(userId, queueState);
+
+            await persistQueueState(userId, {
+                is_running: true,
+                is_waiting_next_loop: false,
+                next_run_at: null,
+                cycle_count: nextCycleCount,
+                username: runUname
+            });
+
+            await supabase.from('execution_logs').insert({
+                user_id: userId,
+                group_name: 'AUTO-RESUME (กันคิวหลุด)',
+                status: 'success',
+                message: `♻️ ระบบกู้คืนคิวอัตโนมัติหลังเซิร์ฟเวอร์รีสตาร์ท กำลังส่งต่ออีก ${orderedTargets.length} จาก ${allSelectedGroups.length} กลุ่ม (รอบที่ ${nextCycleCount})`
+            });
+
+            launchQueueWorker(userId, queueState, runUname);
+            resumedNames.push(runUname);
+
+            // หน่วง 3 วินาทีต่อบัญชี เพื่อไม่ให้เปิด MTProto พร้อมกันหนักเกินไป
+            await new Promise(r => setTimeout(r, 3000));
+        }
+
+        if (resumedNames.length > 0) {
+            console.log(`♻️ กู้คืนคิวอัตโนมัติสำเร็จ ${resumedNames.length} บัญชี: ${resumedNames.join(', ')}`);
+            pushAdminNotification(
+                '♻️ กู้คืนคิวอัตโนมัติหลังรีสตาร์ท',
+                `ระบบกู้คืนคิวให้ ${resumedNames.length} บัญชีเรียบร้อย: ${resumedNames.join(', ')}`
+            );
+        }
+    } catch (err) {
+        console.error('autoResumeSavedQueues fatal error:', err.message);
+    }
+}
+
 app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) => {
     const userId = req.user.id;
+    const runUname = (req.user.email || '').split('@')[0];
     const {
         forceRestart,
         loopHours: reqLoopHours,
@@ -1544,6 +2389,7 @@ app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) =>
         getUserStealthConfig(userId)
     );
     userStealthConfigs.set(userId, mergedStealth);
+    hydratedUserConfigs.add(userId);
 
     const activeLoopHours = userLoopConfigs.get(userId) || 0;
     const activeRotateCount = userRotationConfigs.get(userId) || 1;
@@ -1553,6 +2399,13 @@ app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) =>
         existingQueue.loopHours = activeLoopHours;
         existingQueue.rotateCount = activeRotateCount;
         existingQueue.stealth = mergedStealth;
+        await persistQueueState(userId, {
+            is_running: true,
+            loop_hours: activeLoopHours,
+            rotate_count: activeRotateCount,
+            stealth_config: mergedStealth,
+            username: runUname
+        });
         return res.json({ success: true, message: 'ระบบกำลังทำงานอยู่ในขณะนี้ (อัปเดตการตั้งค่าความเนียนแล้ว)' });
     }
 
@@ -1574,9 +2427,12 @@ app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) =>
             queueState.isRunning = true;
             queueState.isWaitingNextLoop = false;
             queueState.isOnBreak = false;
+            queueState.nextRunAt = null;
             queueState.loopHours = activeLoopHours;
             queueState.rotateCount = activeRotateCount;
             queueState.stealth = mergedStealth;
+            queueState.username = runUname;
+            queueState.autoResumed = false;
             isResuming = true;
         } else {
             const { data: allSelectedGroups, error: groupErr } = await supabase
@@ -1619,384 +2475,38 @@ app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) =>
                 failed: 0,
                 currentGroup: '-',
                 nextDelay: 0,
+                nextRunAt: null,
                 loopHours: activeLoopHours,
                 rotateCount: activeRotateCount,
                 stealth: mergedStealth,
                 isWaitingNextLoop: false,
                 isOnBreak: false,
-                cycleCount: 1
+                cycleCount: 1,
+                username: runUname,
+                autoResumed: false
             };
             userQueues.set(userId, queueState);
         }
 
+        // บันทึกสถานะคิวลง Supabase เพื่อป้องกันคิวหลุดเมื่อเซิร์ฟเวอร์รีสตาร์ท
+        await persistQueueState(userId, {
+            is_running: true,
+            loop_hours: activeLoopHours,
+            rotate_count: activeRotateCount,
+            stealth_config: mergedStealth,
+            cycle_count: queueState.cycleCount || 1,
+            is_waiting_next_loop: false,
+            next_run_at: null,
+            username: runUname
+        });
+
         const activeProfile = HUMAN_PROFILES[mergedStealth.humanMode] || HUMAN_PROFILES.stealth;
-        const runUname = (req.user.email || '').split('@')[0];
         pushAdminNotification(
             'เริ่มรันคิวยิงโพสต์',
             `ผู้ใช้ ${runUname} เริ่มส่ง ${queueState.targets.length} กลุ่ม (${activeProfile.label})`
         );
 
-        (async () => {
-            let lastPickedPostId = null;
-            let lastDelaySec = 0;
-
-            while (queueState.isRunning) {
-                const licCheck = await checkUserLicenseValid(userId);
-                if (!licCheck.valid) {
-                    queueState.isRunning = false;
-                    queueState.currentGroup = '- หยุดทำงานอัตโนมัติเนื่องจากสิทธิ์ VIP หมดอายุ -';
-                    queueState.nextDelay = 0;
-                    break;
-                }
-
-                // ตรวจสอบช่วงเวลาพักตอนดึก (01:00 - 07:00 น. เวลาไทย) ก่อนเริ่มรอบ
-                const preStealth = getUserStealthConfig(userId);
-                queueState.stealth = preStealth;
-                if (preStealth.quietHours) {
-                    const quietWaitSec = getQuietHoursWaitSeconds(1, 7);
-                    if (quietWaitSec > 0) {
-                        const quietMins = Math.round(quietWaitSec / 60);
-                        queueState.isOnBreak = true;
-                        queueState.currentGroup = `🌙 พักช่วงดึกอัตโนมัติ (01:00–07:00 น.) • จะเริ่มส่งต่อใน ~${quietMins} นาที`;
-                        await supabase.from('execution_logs').insert({
-                            user_id: userId,
-                            group_name: 'QUIET HOURS (พักช่วงดึก)',
-                            status: 'success',
-                            message: `เข้าสู่ช่วงเวลาพักตอนดึก (01:00–07:00 น.) ระบบหยุดพักอัตโนมัติ ~${quietMins} นาที แล้วจะตื่นมาส่งต่อตอนเช้า`
-                        });
-                        const ok = await sleepInterruptible(quietWaitSec, queueState, () => getUserStealthConfig(userId).quietHours !== false);
-                        queueState.isOnBreak = false;
-                        if (!queueState.isRunning) break;
-                        if (!ok) continue;
-                    }
-                }
-
-                const { data: freshAcc } = await supabase
-                    .from('accounts')
-                    .select('*')
-                    .eq('user_id', userId)
-                    .eq('is_active', true)
-                    .maybeSingle();
-
-                if (!freshAcc) {
-                    queueState.isRunning = false;
-                    queueState.currentGroup = '- ไม่พบบัญชี Telegram ที่เชื่อมต่อ -';
-                    break;
-                }
-
-                const client = new TelegramClient(
-                    new StringSession(freshAcc.session_string),
-                    TELEGRAM_API_ID,
-                    TELEGRAM_API_HASH,
-                    { connectionRetries: 5 }
-                );
-
-                let sentInBurst = 0;
-                const initProfile = HUMAN_PROFILES[getUserStealthConfig(userId).humanMode] || HUMAN_PROFILES.stealth;
-                let nextBreakAfter = randInt(initProfile.batchMin, initProfile.batchMax);
-                let interruptedForQuietHours = false;
-
-                try {
-                    await client.connect();
-                    await setAccountOnlineStatus(client, true);
-                    const realPosts = await getLatestSavedPosts(client);
-
-                    if (realPosts.length === 0) {
-                        queueState.isRunning = false;
-                        queueState.currentGroup = '- ไม่พบโพสต์ใน Saved Messages กรุณาส่งข้อความหรือรูปใหม่ -';
-                        await client.disconnect();
-                        break;
-                    }
-
-                    while (queueState.isRunning && queueState.targets.length > 0) {
-                        const liveStealth = getUserStealthConfig(userId);
-                        queueState.stealth = liveStealth;
-                        const profile = HUMAN_PROFILES[liveStealth.humanMode] || HUMAN_PROFILES.stealth;
-
-                        // ถ้าเปิดโหมดพักช่วงดึกและเข้าสู่ตี 1 ระหว่างส่ง ให้ตัดไปพักแบบไม่ถือสายค้าง
-                        if (liveStealth.quietHours && getQuietHoursWaitSeconds(1, 7) > 0) {
-                            await setAccountOnlineStatus(client, false);
-                            interruptedForQuietHours = true;
-                            break;
-                        }
-
-                        const target = queueState.targets.shift();
-
-                        const currentRotateCount = userRotationConfigs.get(userId) ?? queueState.rotateCount ?? 1;
-                        const postPool = realPosts.slice(0, currentRotateCount);
-
-                        let candidates = postPool;
-                        if (postPool.length > 1 && lastPickedPostId !== null) {
-                            const filtered = postPool.filter(p => p.id !== lastPickedPostId);
-                            if (filtered.length > 0) candidates = filtered;
-                        }
-                        const chosenIndex = Math.floor(Math.random() * candidates.length);
-                        const chosenPost = candidates[chosenIndex];
-                        lastPickedPostId = chosenPost.id;
-
-                        const poolRank = postPool.findIndex(p => p.id === chosenPost.id) + 1;
-                        const postTag = postPool.length > 1 ? ` • โพสต์ชุดที่ ${poolRank}/${postPool.length}` : '';
-
-                        // จำลองคนเปิดกลุ่มและกำลังพิมพ์ 2–6 วินาทีก่อนส่งจริง
-                        queueState.currentGroup = `✍️ กำลังเตรียมส่ง [รอบ ${queueState.cycleCount}${postTag}] ${target.group_name}`;
-                        await simulateHumanBeforeSend(client, target.group_id, profile, queueState);
-                        if (!queueState.isRunning) {
-                            queueState.targets.unshift(target);
-                            break;
-                        }
-
-                        queueState.currentGroup = `[รอบที่ ${queueState.cycleCount}${postTag}] ${target.group_name}`;
-
-                        try {
-                            const forwardOpts = {
-                                messages: [chosenPost.id],
-                                fromPeer: 'me'
-                            };
-                            if (liveStealth.hideForward) {
-                                forwardOpts.dropAuthor = true;
-                            }
-
-                            try {
-                                await client.forwardMessages(target.group_id, forwardOpts);
-                            } catch (fwdErr) {
-                                const fMsg = String(fwdErr.message || '');
-                                if (liveStealth.hideForward && (fMsg.includes('DROP_AUTHOR') || fMsg.includes('FORWARD'))) {
-                                    await client.forwardMessages(target.group_id, {
-                                        messages: [chosenPost.id],
-                                        fromPeer: 'me'
-                                    });
-                                } else {
-                                    throw fwdErr;
-                                }
-                            }
-
-                            queueState.sent++;
-                            sentInBurst++;
-                            clearFailedGroup(userId, target.group_id);
-                            await supabase
-                                .from('groups')
-                                .update({ last_sent_at: new Date().toISOString() })
-                                .eq('user_id', userId)
-                                .eq('group_id', target.group_id);
-
-                            const modeNote = liveStealth.hideForward ? 'ส่งแบบเนียน (ไร้ป้าย Forward)' : 'ฟอร์เวิร์ดสำเร็จ';
-                            await supabase.from('execution_logs').insert({
-                                user_id: userId,
-                                group_name: target.group_name,
-                                status: 'success',
-                                message: `[รอบ ${queueState.cycleCount}${postTag}] ${modeNote}: ${target.group_name}`
-                            });
-                        } catch (sendErr) {
-                            const errMsg = sendErr.message || '';
-                            const floodSec = parseFloodWaitSeconds(sendErr);
-                            const slowModeSec = parseSlowModeSeconds(sendErr);
-
-                            if (floodSec !== null) {
-                                queueState.targets.unshift(target);
-                                await setAccountOnlineStatus(client, false);
-
-                                if (floodSec <= 900) {
-                                    const coolSec = floodSec + randInt(20, 45);
-                                    queueState.isOnBreak = true;
-                                    queueState.currentGroup = `🛡️ ติด FloodWait (${floodSec} วิ) • พักคูลดาวน์อัตโนมัติ ${coolSec} วิ แล้วส่งต่อเอง`;
-                                    await supabase.from('execution_logs').insert({
-                                        user_id: userId,
-                                        group_name: target.group_name,
-                                        status: 'error',
-                                        message: `🛡️ ระบบตรวจพบ FloodWait ${floodSec} วิ • พักคูลดาวน์อัตโนมัติ ${coolSec} วิ เพื่อเซฟบัญชีแล้วส่งต่อเอง`
-                                    });
-
-                                    await sleepInterruptible(coolSec, queueState);
-                                    queueState.isOnBreak = false;
-                                    if (!queueState.isRunning) break;
-                                    await setAccountOnlineStatus(client, true);
-                                    sentInBurst = 0;
-                                    nextBreakAfter = randInt(profile.batchMin, profile.batchMax);
-                                    continue;
-                                } else {
-                                    queueState.isRunning = false;
-                                    queueState.currentGroup = `- ติด FloodWait นาน (${Math.ceil(floodSec / 60)} นาที) หยุดพักบัญชีอัตโนมัติเพื่อความปลอดภัย -`;
-                                    pushAdminNotification('แจ้งเตือน FloodWait ยาว', `ผู้ใช้ ${runUname} ติด FloodWait ${floodSec} วิ ที่กลุ่ม ${target.group_name}`);
-                                    await supabase.from('execution_logs').insert({
-                                        user_id: userId,
-                                        group_name: target.group_name,
-                                        status: 'error',
-                                        message: `หยุดพักบัญชีอัตโนมัติเนื่องจาก FloodWait นาน ${floodSec} วิ (คิวคงเหลือ ${queueState.targets.length} กลุ่ม)`
-                                    });
-                                    break;
-                                }
-                            }
-
-                            if (errMsg.includes('TIMEOUT') || errMsg.includes('DISCONNECTED')) {
-                                queueState.targets.unshift(target);
-                                queueState.isRunning = false;
-                                queueState.currentGroup = `- หยุดชั่วคราวเนื่องจากระบบเครือข่าย (${errMsg}) กด RUN เพื่อส่งต่อได้ทันที -`;
-                                await supabase.from('execution_logs').insert({
-                                    user_id: userId,
-                                    group_name: target.group_name,
-                                    status: 'error',
-                                    message: `หยุดชั่วคราว (คิวคงเหลือ ${queueState.targets.length} กลุ่ม): ${errMsg}`
-                                });
-                                break;
-                            }
-
-                            queueState.failed++;
-                            const errInfo = classifySendError(errMsg, slowModeSec);
-                            const shouldAutoUncheck = Boolean(liveStealth.autoSkipBadGroups && errInfo.isPermanent);
-
-                            const groupErrUpdate = {
-                                last_sent_at: new Date().toISOString(),
-                                updated_at: new Date()
-                            };
-                            if (shouldAutoUncheck) {
-                                groupErrUpdate.is_selected = false;
-                                clearFailedGroup(userId, target.group_id);
-                            } else {
-                                recordFailedGroup(userId, target.group_id, target.group_name, errInfo.reason, errInfo.isPermanent);
-                            }
-
-                            await supabase
-                                .from('groups')
-                                .update(groupErrUpdate)
-                                .eq('user_id', userId)
-                                .eq('group_id', target.group_id);
-
-                            const autoUncheckNote = shouldAutoUncheck
-                                ? ' • 🧹 ติ๊กออกอัตโนมัติแล้ว (ไม่เสียรอบยิงซ้ำ)'
-                                : (errInfo.isPermanent ? ' (แนะนำให้กดติ๊กออก)' : '');
-
-                            await supabase.from('execution_logs').insert({
-                                user_id: userId,
-                                group_name: target.group_name,
-                                status: 'error',
-                                message: `[รอบ ${queueState.cycleCount}] ส่งไม่สำเร็จ: ${errInfo.reason}${autoUncheckNote}`
-                            });
-                        }
-
-                        if (queueState.targets.length > 0 && queueState.isRunning) {
-                            // พักเบรกยาวแบบคนจริง (Coffee Break) ทุก 5–14 กลุ่มตามโหมดความเนียน
-                            if (sentInBurst >= nextBreakAfter) {
-                                const breakSec = randInt(profile.breakMinSec, profile.breakMaxSec);
-                                const breakMins = (breakSec / 60).toFixed(1);
-                                queueState.isOnBreak = true;
-                                queueState.currentGroup = `☕ พักเบรกเซฟบัญชี ~${breakMins} นาที (หลังส่งครบชุด ${sentInBurst} กลุ่ม)`;
-
-                                await setAccountOnlineStatus(client, false);
-                                await supabase.from('execution_logs').insert({
-                                    user_id: userId,
-                                    group_name: 'SMART COFFEE BREAK',
-                                    status: 'success',
-                                    message: `☕ พักเบรกเซฟบัญชี ${breakSec} วิ (~${breakMins} นาที) หลังส่งครบ ${sentInBurst} กลุ่ม เพื่อเลียนแบบพฤติกรรมมนุษย์`
-                                });
-
-                                await sleepInterruptible(breakSec, queueState);
-                                queueState.isOnBreak = false;
-                                sentInBurst = 0;
-                                nextBreakAfter = randInt(profile.batchMin, profile.batchMax);
-                                if (queueState.isRunning) {
-                                    await setAccountOnlineStatus(client, true);
-                                }
-                            } else {
-                                // พักสุ่มแบบระฆังคว่ำ + Long-Tail ระหว่างกลุ่ม
-                                const delaySeconds = getHumanDelaySeconds(liveStealth.humanMode, lastDelaySec);
-                                lastDelaySec = delaySeconds;
-                                await sleepInterruptible(delaySeconds, queueState);
-                            }
-                        }
-                    }
-
-                    await setAccountOnlineStatus(client, false);
-                } finally {
-                    await client.disconnect().catch(() => {});
-                }
-
-                if (interruptedForQuietHours && queueState.isRunning) {
-                    continue;
-                }
-
-                if (queueState.targets.length === 0) {
-                    await supabase
-                        .from('groups')
-                        .update({ last_sent_at: null })
-                        .eq('user_id', userId)
-                        .eq('is_selected', true);
-
-                    const currentLoopHours = userLoopConfigs.get(userId) ?? queueState.loopHours ?? 0;
-
-                    if (queueState.isRunning && currentLoopHours > 0) {
-                        queueState.isWaitingNextLoop = true;
-
-                        // สุ่มเวลาพักรอบ Auto-Loop กว้างขึ้น (±25% สูงสุด 40 นาที) ไม่ให้ซ้ำนาทีเดิม
-                        const baseSeconds = currentLoopHours * 3600;
-                        const jitterRange = Math.min(2400, Math.floor(baseSeconds * 0.25));
-                        const randomJitter = randInt(-jitterRange, jitterRange);
-                        const waitSeconds = Math.max(600, baseSeconds + randomJitter);
-                        const waitMins = Math.round(waitSeconds / 60);
-
-                        queueState.currentGroup = `🔁 เสร็จสิ้นรอบที่ ${queueState.cycleCount} • พักแบบสุ่ม ~${waitMins} นาที ก่อนเริ่มรอบที่ ${queueState.cycleCount + 1}`;
-
-                        await supabase.from('execution_logs').insert({
-                            user_id: userId,
-                            group_name: 'AUTO-LOOP (SMART JITTER)',
-                            status: 'success',
-                            message: `ครบกำหนดรอบที่ ${queueState.cycleCount} ระบบออฟไลน์พักแบบสุ่ม ${waitMins} นาที แล้วจะสลับลำดับกลุ่มยิงรอบถัดไปอัตโนมัติ`
-                        });
-
-                        await sleepInterruptible(waitSeconds, queueState, () => {
-                            const updatedLoop = userLoopConfigs.get(userId) ?? currentLoopHours;
-                            if (updatedLoop <= 0) {
-                                queueState.isRunning = false;
-                                return false;
-                            }
-                            return true;
-                        });
-
-                        queueState.isWaitingNextLoop = false;
-
-                        if (!queueState.isRunning) {
-                            queueState.currentGroup = '- หยุดระบบ Auto-Loop เรียบร้อย -';
-                            queueState.nextDelay = 0;
-                            userQueues.delete(userId);
-                            break;
-                        }
-
-                        const { data: nextGroups } = await supabase
-                            .from('groups')
-                            .select('*')
-                            .eq('user_id', userId)
-                            .eq('is_selected', true)
-                            .order('group_name', { ascending: true });
-
-                        if (!nextGroups || nextGroups.length === 0) {
-                            queueState.isRunning = false;
-                            queueState.currentGroup = '- ไม่พบกลุ่มที่เลือกไว้สำหรับรอบถัดไป -';
-                            queueState.nextDelay = 0;
-                            userQueues.delete(userId);
-                            break;
-                        }
-
-                        const nextStealth = getUserStealthConfig(userId);
-                        queueState.cycleCount++;
-                        queueState.targets = nextStealth.shuffleGroups ? shuffleArray(nextGroups) : [...nextGroups];
-                        queueState.total = nextGroups.length;
-                        queueState.sent = 0;
-                        queueState.failed = 0;
-                        queueState.nextDelay = 0;
-                    } else {
-                        queueState.isRunning = false;
-                        queueState.currentGroup = '- เสร็จสิ้นรอบการส่งทั้งหมด -';
-                        queueState.nextDelay = 0;
-                        userQueues.delete(userId);
-                        break;
-                    }
-                } else {
-                    queueState.isRunning = false;
-                    queueState.currentGroup = `- หยุดชั่วคราว (ค้างส่งอีก ${queueState.targets.length} กลุ่ม) -`;
-                    queueState.nextDelay = 0;
-                    break;
-                }
-            }
-        })().catch(console.error);
+        launchQueueWorker(userId, queueState, runUname);
 
         const rotNote = activeRotateCount > 1 ? ` • สุ่มสลับ ${activeRotateCount} โพสต์ล่าสุด` : '';
         const loopNote = activeLoopHours > 0 ? ` • วนซ้ำทุก ~${activeLoopHours} ชม.` : '';
@@ -2011,18 +2521,21 @@ app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) =>
     }
 });
 
-app.post('/api/stop', authenticateUser, (req, res) => {
+app.post('/api/stop', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const queue = userQueues.get(userId);
 
     if (queue) {
         queue.isRunning = false;
         queue.isWaitingNextLoop = false;
+        queue.nextRunAt = null;
         queue.currentGroup = queue.targets.length > 0
             ? `- หยุดชั่วคราว (ค้างส่งอีก ${queue.targets.length} กลุ่ม) -`
             : '- หยุดระบบ Auto-Loop เรียบร้อย -';
         queue.nextDelay = 0;
     }
+
+    await markQueueStoppedInDB(userId);
 
     return res.json({
         success: true,
@@ -2052,4 +2565,21 @@ app.get('/', (req, res) => {
 
 app.listen(PORT, () => {
     console.log(`🚀 TeleAuto Multi-Tenant Server กำลังทำงานที่พอร์ต ${PORT}`);
+    // รอ 5 วินาทีหลังเซิร์ฟเวอร์เปิด แล้วกู้คืนคิวที่เปิดค้างไว้จาก Supabase อัตโนมัติ
+    setTimeout(() => {
+        autoResumeSavedQueues().catch(console.error);
+    }, 5000);
 });
+
+function handleGracefulShutdown(signal) {
+    if (isServerShuttingDown) return;
+    isServerShuttingDown = true;
+    console.log(`⚠️ ได้รับสัญญาณ ${signal} กำลังปิดเซิร์ฟเวอร์อย่างปลอดภัย (คงสถานะคิวใน Supabase ไว้กู้คืนอัตโนมัติ)...`);
+    for (const [, queue] of userQueues.entries()) {
+        queue.isRunning = false;
+    }
+    setTimeout(() => process.exit(0), 1500);
+}
+
+process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
