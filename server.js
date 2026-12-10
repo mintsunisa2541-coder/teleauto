@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
 const dotenv = require('dotenv');
 const { createClient } = require('@supabase/supabase-js');
 const { TelegramClient, Api } = require('telegram');
@@ -20,6 +21,7 @@ const TELEGRAM_API_HASH = process.env.TELEGRAM_API_HASH;
 
 const ADMIN_TG_BOT_TOKEN = process.env.ADMIN_TG_BOT_TOKEN || '';
 const ADMIN_TG_CHAT_ID = process.env.ADMIN_TG_CHAT_ID || '';
+const MINIAPP_BOT_TOKEN = process.env.MINIAPP_BOT_TOKEN || ADMIN_TG_BOT_TOKEN;
 
 const DEFAULT_ADMINS = ['mintsunisa@teleauto.app', 'huimin168@teleauto.app', 'admin@teleauto.app'];
 const ENV_ADMINS = (process.env.ADMIN_EMAILS || '')
@@ -579,6 +581,157 @@ app.post('/api/auth/register-pending', authenticateUser, async (req, res) => {
     }
 });
 
+// ================= TELEGRAM MINI APP 1-CLICK AUTH =================
+
+function verifyTelegramInitData(initData, botToken) {
+    if (!initData || !botToken) return null;
+
+    const params = new URLSearchParams(initData);
+    const receivedHash = params.get('hash');
+    if (!receivedHash || !/^[0-9a-f]{64}$/i.test(receivedHash)) return null;
+
+    // ตรวจอายุข้อมูลไม่เกิน 24 ชม. กันการนำ Token เก่ามาใช้ซ้ำ
+    const authDate = parseInt(params.get('auth_date') || '0', 10);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!authDate || Math.abs(nowSec - authDate) > 86400) {
+        return null;
+    }
+
+    params.delete('hash');
+    const dataCheckString = Array.from(params.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}=${v}`)
+        .join('\n');
+
+    const secretKey = crypto
+        .createHmac('sha256', 'WebAppData')
+        .update(botToken)
+        .digest();
+
+    const calculatedHash = crypto
+        .createHmac('sha256', secretKey)
+        .update(dataCheckString)
+        .digest('hex');
+
+    const calcBuf = Buffer.from(calculatedHash, 'hex');
+    const recvBuf = Buffer.from(receivedHash, 'hex');
+    if (calcBuf.length !== recvBuf.length || !crypto.timingSafeEqual(calcBuf, recvBuf)) {
+        return null;
+    }
+
+    const userStr = params.get('user');
+    if (!userStr) return null;
+
+    try {
+        const tgUser = JSON.parse(userStr);
+        return tgUser && tgUser.id ? tgUser : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+app.post('/api/auth/telegram-miniapp', async (req, res) => {
+    const { initData } = req.body || {};
+
+    if (!MINIAPP_BOT_TOKEN) {
+        return res.status(500).json({
+            success: false,
+            error: 'ยังไม่ได้ตั้งค่า MINIAPP_BOT_TOKEN ใน Render Environment Variables'
+        });
+    }
+
+    const tgUser = verifyTelegramInitData(initData, MINIAPP_BOT_TOKEN);
+    if (!tgUser) {
+        return res.status(401).json({
+            success: false,
+            error: 'ตรวจสอบข้อมูลบัญชี Telegram ไม่ผ่าน หรือเซสชันหมดอายุ กรุณาปิดแล้วเปิดมินิแอพใหม่'
+        });
+    }
+
+    const tgId = String(tgUser.id);
+    const rawTgUsername = (tgUser.username || '').toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    const tgDisplayName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
+
+    try {
+        // ค้นหาว่าบัญชี Telegram นี้เคยผูกไว้กับยูสเซอร์ใน Supabase แล้วหรือยัง
+        const { data: usersData, error: listErr } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+        if (listErr) throw listErr;
+
+        const allUsers = usersData.users || [];
+        let targetUser = allUsers.find(
+            u => (u.user_metadata && String(u.user_metadata.tg_id) === tgId) ||
+                 (u.email || '').toLowerCase() === `tg${tgId}@teleauto.app`
+        );
+
+        let isNewUser = false;
+
+        if (!targetUser) {
+            // เลือกชื่อผู้ใช้จาก @username ของ Telegram (ถ้าซ้ำหรือไม่มีจะใช้ tg<ID> แทน)
+            let chosenUsername = rawTgUsername.length >= 3 ? rawTgUsername : `tg${tgId}`;
+            const emailTaken = allUsers.some(
+                u => (u.email || '').toLowerCase() === `${chosenUsername}@teleauto.app`
+            );
+            if (emailTaken) {
+                chosenUsername = `tg${tgId}`;
+            }
+
+            const targetEmail = `${chosenUsername}@teleauto.app`;
+            const randomPassword = crypto.randomBytes(24).toString('hex');
+
+            const { data: created, error: createErr } = await supabase.auth.admin.createUser({
+                email: targetEmail,
+                password: randomPassword,
+                email_confirm: true,
+                user_metadata: {
+                    tg_id: tgId,
+                    tg_username: tgUser.username || '',
+                    tg_first_name: tgDisplayName,
+                    auth_provider: 'telegram_miniapp'
+                }
+            });
+
+            if (createErr) throw createErr;
+            targetUser = created.user;
+            isNewUser = true;
+
+            // บันทึกสถานะรออนุมัติสิทธิ์และแจ้งเตือนแอดมิน
+            await supabase
+                .from('licenses')
+                .upsert({
+                    user_id: targetUser.id,
+                    is_active: false,
+                    plan_type: 'PENDING_APPROVAL',
+                    expire_at: new Date(0).toISOString()
+                }, { onConflict: 'user_id' });
+
+            pushAdminNotification(
+                'มีสมาชิกใหม่ผ่าน Telegram Mini App (รออนุมัติ)',
+                `Username: ${chosenUsername}${tgUser.username ? ` (@${tgUser.username})` : ''} • รอแอดมินอนุมัติสิทธิ์`
+            );
+        }
+
+        // สร้าง Magic Link Token เพื่อให้ฝั่งหน้าเว็บล็อกอินเข้า Supabase Session ได้ทันที
+        const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
+            type: 'magiclink',
+            email: targetUser.email
+        });
+
+        if (linkErr || !linkData || !linkData.properties || !linkData.properties.hashed_token) {
+            throw new Error(linkErr ? linkErr.message : 'ไม่สามารถสร้าง Token เข้าสู่ระบบได้');
+        }
+
+        return res.json({
+            success: true,
+            token_hash: linkData.properties.hashed_token,
+            username: (targetUser.email || '').split('@')[0],
+            isNewUser
+        });
+    } catch (err) {
+        console.error('Telegram Mini App Auth Error:', err);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 app.get('/api/license/status', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     try {
@@ -855,15 +1008,34 @@ app.post('/api/admin/delete-user', authenticateUser, requireAdmin, async (req, r
 
 // ================= TELEGRAM & QUEUE API =================
 
+function normalizePhoneNumber(rawPhone) {
+    let cleaned = String(rawPhone || '').replace(/[\s\-()]/g, '').trim();
+    if (!cleaned) return '';
+    // รองรับเบอร์ไทยที่กรอก 08xxxxxxxx -> +668xxxxxxxx
+    if (/^0\d{9}$/.test(cleaned)) {
+        cleaned = '+66' + cleaned.slice(1);
+    } else if (!cleaned.startsWith('+') && /^\d{8,15}$/.test(cleaned)) {
+        cleaned = '+' + cleaned;
+    }
+    return cleaned;
+}
+
 app.post('/api/telegram/send-code', authenticateUser, async (req, res) => {
-    const { phone } = req.body;
+    const phone = normalizePhoneNumber(req.body && req.body.phone);
     const userId = req.user.id;
 
     if (!phone) {
-        return res.status(400).json({ success: false, error: 'กรุณากรอกเบอร์โทรศัพท์' });
+        return res.status(400).json({ success: false, error: 'กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง เช่น +66812345678' });
     }
 
     try {
+        // ปิดการเชื่อมต่อเดิมที่ค้างอยู่ก่อนสร้างรอบใหม่
+        const oldPending = loginClients.get(userId);
+        if (oldPending && oldPending.client) {
+            await oldPending.client.disconnect().catch(() => {});
+            loginClients.delete(userId);
+        }
+
         const client = new TelegramClient(
             new StringSession(''),
             TELEGRAM_API_ID,
@@ -882,6 +1054,7 @@ app.post('/api/telegram/send-code', authenticateUser, async (req, res) => {
 
         return res.json({
             success: true,
+            phone,
             message: 'ส่งรหัส OTP เรียบร้อยแล้ว (ตรวจดูในแอป Telegram)',
             isCodeViaApp
         });
