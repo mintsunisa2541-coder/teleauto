@@ -567,8 +567,639 @@
         .btn-grant { border: none; padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
         .btn-delete-user { background: #fee2e2; color: #b91c1c; }
         body.dark-theme .btn-delete-user { background: rgba(220, 38, 38, 0.24); color: #fca5a5; }
+        .admin-kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+        .admin-kpi-box { background: var(--surface-sub); border: 1.5px solid var(--border-strong); border-radius: 15px; padding: 12px 13px; cursor: pointer; transition: transform 0.15s ease, border-color 0.2s ease; }
+        .admin-kpi-box:hover { transform: translateY(-2px); border-color: var(--primary); }
+        .admin-kpi-label { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+        .admin-kpi-val { font-size: 24px; font-weight: 800; margin-top: 3px; line-height: 1.15; }
+        .admin-kpi-sub { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
+        .admin-live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; margin-bottom: 16px; }
+        .admin-live-card { background: var(--surface-sub); border: 1.5px solid rgba(168, 85, 247, 0.35); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+        .admin-filter-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+        .admin-filter-chip { padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card-solid); color: var(--text-muted); font-size: 11.5px; font-weight: 700; cursor: pointer; }
+        .admin-filter-chip.active { background: linear-gradient(135deg, #9333ea, #ec4899); color: #ffffff; border-color: transparent; }
         .toast-container { position: fixed; top: 18px; right: 18px; z-index: 12000; display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
         .toast-card { background: var(--card-solid); color: var(--text-main); border: 1.5px solid var(--primary); border-radius: 14px; padding: 12px 14px; box-shadow: 0 14px 30px rgba(0,0,0,0.22); font-size: 12.5px; line-height: 1.45; animation: fadeIn 0.25s ease; }
+
+
+        /* ================= BENTO CYBER-FINTECH LANDING PAGE ================= */
+        body.landing-mode {
+            display: block;
+            padding-bottom: 0 !important;
+            background: #060913;
+            color: #f8fafc;
+        }
+        body.landing-mode.light-landing {
+            background: #f8fafc;
+            color: #0f172a;
+        }
+        body.landing-mode .sidebar,
+        body.landing-mode .mobile-header-bar,
+        body.landing-mode .main-view,
+        body.landing-mode .global-watermark {
+            display: none !important;
+        }
+
+        #landingPage {
+            display: none;
+            width: 100%;
+            min-height: 100vh;
+            position: relative;
+            z-index: 20;
+            background:
+                radial-gradient(circle at 15% 10%, rgba(147, 51, 234, 0.24), transparent 38%),
+                radial-gradient(circle at 86% 14%, rgba(250, 204, 21, 0.13), transparent 34%),
+                radial-gradient(circle at 50% 62%, rgba(16, 185, 129, 0.11), transparent 44%),
+                radial-gradient(circle at 82% 85%, rgba(236, 72, 153, 0.14), transparent 36%),
+                #060913;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        body.landing-mode #landingPage {
+            display: block;
+        }
+
+        /* Top Horizontal Fintech Live Ticker */
+        .lp-ticker-bar {
+            position: sticky;
+            top: 0;
+            z-index: 500;
+            width: 100%;
+            background: rgba(7, 11, 22, 0.88);
+            backdrop-filter: blur(14px);
+            border-bottom: 1px solid rgba(168, 85, 247, 0.28);
+            display: flex;
+            align-items: center;
+            height: 40px;
+            overflow: hidden;
+        }
+
+        .lp-ticker-badge {
+            flex-shrink: 0;
+            height: 100%;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            background: linear-gradient(90deg, rgba(16, 185, 129, 0.22), rgba(147, 51, 234, 0.2));
+            border-right: 1px solid rgba(168, 85, 247, 0.3);
+            font-size: 11.5px;
+            font-weight: 800;
+            color: #34d399;
+            letter-spacing: 0.4px;
+            z-index: 2;
+        }
+
+        .lp-live-pulse {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 10px #10b981;
+            animation: lpPulse 1.5s infinite;
+        }
+
+        @keyframes lpPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.35); opacity: 0.45; }
+        }
+
+        .lp-ticker-viewport {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+            mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+        }
+
+        .lp-ticker-track {
+            display: inline-flex;
+            align-items: center;
+            gap: 14px;
+            white-space: nowrap;
+            padding-left: 16px;
+            animation: lpMarquee 34s linear infinite;
+            will-change: transform;
+        }
+
+        .lp-ticker-bar:hover .lp-ticker-track {
+            animation-play-state: paused;
+        }
+
+        @keyframes lpMarquee {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+
+        .lp-ticker-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 4px 11px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            font-size: 11.5px;
+            color: #e2e8f0;
+        }
+
+        .lp-ticker-item.stat-gold {
+            background: rgba(250, 204, 21, 0.12);
+            border-color: rgba(250, 204, 21, 0.35);
+            color: #fde047;
+            font-weight: 700;
+        }
+
+        .lp-ticker-item.stat-emerald {
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.35);
+            color: #6ee7b7;
+            font-weight: 700;
+        }
+
+        /* Floating Navbar */
+        .lp-nav-wrap {
+            max-width: 1180px;
+            margin: 16px auto 0;
+            padding: 0 18px;
+        }
+
+        .lp-navbar {
+            background: rgba(15, 21, 38, 0.72);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(168, 85, 247, 0.28);
+            border-radius: 18px;
+            padding: 10px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32);
+        }
+
+        .lp-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            color: #ffffff;
+        }
+
+        .lp-brand-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 11px;
+            overflow: hidden;
+            border: 1.5px solid rgba(250, 204, 21, 0.55);
+            box-shadow: 0 4px 14px rgba(147, 51, 234, 0.45);
+        }
+
+        .lp-brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+        .lp-pro-chip {
+            font-size: 10px;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #facc15, #f59e0b);
+            color: #0f172a;
+            margin-left: 5px;
+        }
+
+        .lp-nav-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .lp-lang-select {
+            appearance: none;
+            background: rgba(255, 255, 255, 0.06);
+            color: #e2e8f0;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            border-radius: 11px;
+            padding: 8px 12px;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .lp-lang-select option {
+            background: #0f172a;
+            color: #f8fafc;
+        }
+
+        .lp-btn-ghost {
+            background: rgba(255, 255, 255, 0.07);
+            color: #f8fafc;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            padding: 8px 15px;
+            border-radius: 11px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .lp-btn-gold {
+            background: linear-gradient(135deg, #facc15 0%, #f59e0b 100%);
+            color: #0f172a;
+            border: none;
+            padding: 9px 16px;
+            border-radius: 11px;
+            font-size: 13px;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 8px 20px -5px rgba(250, 204, 21, 0.45);
+        }
+
+        .lp-btn-violet {
+            background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%);
+            color: #ffffff;
+            border: none;
+            padding: 13px 24px;
+            border-radius: 14px;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 12px 28px -6px rgba(147, 51, 234, 0.55);
+        }
+
+        .lp-btn-glass-lg {
+            background: rgba(255, 255, 255, 0.07);
+            color: #ffffff;
+            border: 1.5px solid rgba(168, 85, 247, 0.45);
+            backdrop-filter: blur(8px);
+            padding: 13px 22px;
+            border-radius: 14px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .lp-container {
+            max-width: 1180px;
+            margin: 0 auto;
+            padding: 36px 18px 64px;
+        }
+
+        /* Centered Executive Hero */
+        .lp-hero {
+            text-align: center;
+            max-width: 920px;
+            margin: 0 auto 30px;
+        }
+
+        .lp-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 15px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, rgba(147, 51, 234, 0.24), rgba(250, 204, 21, 0.16));
+            border: 1px solid rgba(250, 204, 21, 0.42);
+            color: #fef08a;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            margin-bottom: 16px;
+        }
+
+        .lp-hero h1 {
+            font-size: clamp(28px, 5vw, 52px);
+            font-weight: 800;
+            line-height: 1.18;
+            letter-spacing: -0.3px;
+            margin-bottom: 14px;
+            color: #ffffff;
+        }
+
+        .lp-hero h1 .lp-grad-gold {
+            background: linear-gradient(90deg, #fde047 0%, #f59e0b 45%, #f472b6 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .lp-hero-sub {
+            font-size: clamp(14px, 1.8vw, 17px);
+            color: #cbd5e1;
+            line-height: 1.6;
+            max-width: 720px;
+            margin: 0 auto 24px;
+        }
+
+        .lp-cta-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 30px;
+        }
+
+        /* Hero 3D Slider Showcase Frame */
+        .lp-showcase-frame {
+            border-radius: 26px;
+            overflow: hidden;
+            border: 1.5px solid rgba(168, 85, 247, 0.45);
+            box-shadow: 0 26px 65px -16px rgba(147, 51, 234, 0.45), 0 0 0 1px rgba(250, 204, 21, 0.14);
+            background: #0e0a1f;
+            position: relative;
+            margin-bottom: 36px;
+        }
+
+        .lp-showcase-viewport {
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            max-height: 540px;
+            overflow: hidden;
+            position: relative;
+            background: #0e0a1f;
+        }
+
+        .lp-showcase-track {
+            display: flex;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
+        }
+
+        .lp-showcase-slide {
+            min-width: 100%;
+            width: 100%;
+            height: 100%;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+
+        .lp-showcase-slide img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+            background: #0e0a1f;
+        }
+
+        /* BENTO GRID */
+        .lp-section-head {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .lp-section-head h2 {
+            font-size: clamp(20px, 3vw, 28px);
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        .lp-section-head p {
+            font-size: 13.5px;
+            color: #94a3b8;
+        }
+
+        .bento-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 42px;
+        }
+
+        .bento-card {
+            background: linear-gradient(160deg, rgba(22, 28, 48, 0.92) 0%, rgba(11, 15, 28, 0.96) 100%);
+            border: 1.5px solid rgba(148, 163, 184, 0.16);
+            border-radius: 24px;
+            padding: 22px;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 14px;
+            transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+        }
+
+        .bento-card:hover {
+            transform: translateY(-3px);
+            border-color: rgba(168, 85, 247, 0.55);
+            box-shadow: 0 18px 40px -14px rgba(147, 51, 234, 0.35);
+        }
+
+        .bento-span-2 { grid-column: span 2; }
+
+        .bento-card.bento-stealth {
+            border-color: rgba(168, 85, 247, 0.42);
+            background: radial-gradient(circle at 90% 10%, rgba(147, 51, 234, 0.22), transparent 50%),
+                        linear-gradient(160deg, rgba(24, 19, 48, 0.95) 0%, rgba(10, 14, 27, 0.98) 100%);
+        }
+
+        .bento-card.bento-emerald {
+            border-color: rgba(16, 185, 129, 0.38);
+            background: radial-gradient(circle at 90% 10%, rgba(16, 185, 129, 0.18), transparent 55%),
+                        linear-gradient(160deg, rgba(13, 30, 34, 0.94) 0%, rgba(10, 15, 28, 0.98) 100%);
+        }
+
+        .bento-card.bento-gold {
+            border-color: rgba(250, 204, 21, 0.36);
+            background: radial-gradient(circle at 85% 15%, rgba(250, 204, 21, 0.15), transparent 55%),
+                        linear-gradient(160deg, rgba(31, 25, 28, 0.94) 0%, rgba(11, 14, 26, 0.98) 100%);
+        }
+
+        .bento-card.bento-telemetry {
+            border-color: rgba(250, 204, 21, 0.35);
+            background: radial-gradient(circle at 15% 85%, rgba(16, 185, 129, 0.16), transparent 50%),
+                        radial-gradient(circle at 85% 15%, rgba(250, 204, 21, 0.14), transparent 50%),
+                        linear-gradient(150deg, rgba(18, 22, 42, 0.96) 0%, rgba(9, 13, 24, 0.98) 100%);
+        }
+
+        .bento-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 800;
+            padding: 4px 10px;
+            border-radius: 999px;
+            width: fit-content;
+            background: rgba(168, 85, 247, 0.18);
+            color: #d8b4fe;
+            border: 1px solid rgba(168, 85, 247, 0.35);
+        }
+
+        .bento-pill.emerald { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.38); }
+        .bento-pill.gold { background: rgba(250, 204, 21, 0.16); color: #fde047; border-color: rgba(250, 204, 21, 0.4); }
+        .bento-pill.sky { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.38); }
+        .bento-pill.rose { background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.38); }
+
+        .bento-title { font-size: 18px; font-weight: 800; color: #ffffff; line-height: 1.3; }
+        .bento-desc { font-size: 13px; color: #94a3b8; line-height: 1.55; }
+
+        .bento-stealth-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            height: 54px;
+            padding: 10px 12px;
+            border-radius: 14px;
+            background: rgba(6, 9, 19, 0.65);
+            border: 1px solid rgba(168, 85, 247, 0.22);
+        }
+
+        .bento-bar {
+            flex: 1;
+            border-radius: 6px 6px 2px 2px;
+            background: linear-gradient(180deg, #facc15 0%, #a855f7 55%, #10b981 100%);
+            opacity: 0.88;
+        }
+
+        .bento-chip-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .bento-mini-chip {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 4px 9px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            color: #e2e8f0;
+        }
+
+        .bento-metrics-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+
+        .bento-metric-box {
+            background: rgba(6, 9, 19, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 14px;
+            padding: 12px 10px;
+            text-align: center;
+        }
+
+        .bento-metric-val { font-size: 24px; font-weight: 800; line-height: 1.15; }
+        .bento-metric-lbl { font-size: 11px; color: #94a3b8; margin-top: 3px; }
+
+        /* Landing Pricing Bento */
+        .lp-pricing-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin-bottom: 42px;
+        }
+
+        .lp-price-card {
+            background: linear-gradient(160deg, rgba(20, 26, 46, 0.94) 0%, rgba(10, 14, 27, 0.98) 100%);
+            border: 1.5px solid rgba(148, 163, 184, 0.18);
+            border-radius: 24px;
+            padding: 24px 22px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+        }
+
+        .lp-price-card.featured {
+            border: 2px solid #facc15;
+            background: radial-gradient(circle at 50% 0%, rgba(147, 51, 234, 0.34), transparent 62%),
+                        linear-gradient(160deg, rgba(26, 20, 52, 0.96) 0%, rgba(11, 14, 28, 0.98) 100%);
+            box-shadow: 0 22px 46px -14px rgba(147, 51, 234, 0.45);
+        }
+
+        .lp-price-tag {
+            position: absolute;
+            top: -12px;
+            right: 20px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+            background: linear-gradient(135deg, #facc15, #f59e0b);
+            color: #0f172a;
+        }
+
+        .lp-price-num { font-size: 34px; font-weight: 800; color: #ffffff; margin: 10px 0 2px; }
+        .lp-price-sub { font-size: 12px; color: #34d399; font-weight: 700; margin-bottom: 14px; }
+        .lp-price-list { list-style: none; font-size: 13px; color: #cbd5e1; line-height: 1.9; margin-bottom: 20px; }
+
+        .lp-footer {
+            border-top: 1px solid rgba(148, 163, 184, 0.15);
+            padding-top: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            font-size: 12.5px;
+            color: #94a3b8;
+        }
+
+        /* Upgraded Obsidian-Glass Auth Modal */
+        .auth-overlay {
+            background: rgba(5, 8, 18, 0.82);
+            backdrop-filter: blur(14px);
+        }
+
+        .auth-card {
+            position: relative;
+            overflow: hidden;
+            border: 1.5px solid rgba(168, 85, 247, 0.42);
+            box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(250, 204, 21, 0.14);
+        }
+
+        .auth-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, #9333ea 0%, #facc15 50%, #10b981 100%);
+        }
+
+        .auth-close-btn {
+            background: var(--surface-sub);
+            border: 1px solid var(--border-strong);
+            color: var(--text-muted);
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        @media (max-width: 980px) {
+            .bento-grid { grid-template-columns: repeat(2, 1fr); }
+            .lp-pricing-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 640px) {
+            .bento-grid { grid-template-columns: 1fr; }
+            .bento-span-2 { grid-column: span 1; }
+            .bento-metrics-row { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+            .bento-metric-val { font-size: 19px; }
+            .lp-container { padding: 24px 14px 48px; }
+            .lp-cta-row { flex-direction: column; align-items: stretch; }
+            .lp-btn-violet, .lp-btn-glass-lg { width: 100%; }
+            .lp-ticker-badge { padding: 0 10px; font-size: 10.5px; }
+        }
 
         @media (max-width: 820px) {
             body { flex-direction: column; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
@@ -614,14 +1245,294 @@
             .group-search-box { grid-column: 1 / -1; width: 100%; }
             .group-toolbar button:first-of-type { grid-column: 1 / -1; }
             .group-id-text { display: none; }
-            .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+            .stat-grid, .admin-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
         }
     </style>
 </head>
-<body>
+<body class="landing-mode">
 
     <div class="global-watermark"></div>
     <div id="toastContainer" class="toast-container"></div>
+
+
+    <!-- LANDING PAGE: BENTO GRID CYBER-FINTECH (TELEAUTO PRO SIGNATURE) -->
+    <div id="landingPage">
+        <!-- Horizontal Fintech Live Ticker Bar -->
+        <div class="lp-ticker-bar">
+            <div class="lp-ticker-badge">
+                <span class="lp-live-pulse"></span>
+                <span>LIVE 24/7</span>
+            </div>
+            <div class="lp-ticker-viewport">
+                <div id="lpTickerTrack" class="lp-ticker-track">
+                    <span class="lp-ticker-item stat-gold">⚡ TELEAUTO PRO CLOUD ENGINE</span>
+                    <span class="lp-ticker-item stat-emerald">🛡️ HUMAN STEALTH V2 ACTIVE</span>
+                    <span class="lp-ticker-item">♻️ Auto-Resume กันคิวหลุด 24 ชม.</span>
+                    <span class="lp-ticker-item">✈️ รองรับ Telegram Mini App ล็อกอิน 1 คลิก</span>
+                    <span class="lp-ticker-item stat-gold">⚡ TELEAUTO PRO CLOUD ENGINE</span>
+                    <span class="lp-ticker-item stat-emerald">🛡️ HUMAN STEALTH V2 ACTIVE</span>
+                    <span class="lp-ticker-item">♻️ Auto-Resume กันคิวหลุด 24 ชม.</span>
+                    <span class="lp-ticker-item">✈️ รองรับ Telegram Mini App ล็อกอิน 1 คลิก</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Floating Navbar -->
+        <div class="lp-nav-wrap">
+            <nav class="lp-navbar">
+                <a href="#landingPage" class="lp-brand" onclick="return false;">
+                    <div class="lp-brand-icon">
+                        <img src="/images/logo.png" alt="TeleAuto PRO">
+                    </div>
+                    <div>
+                        <div translate="no" style="font-size: 17px; font-weight: 800; line-height: 1.1; display: flex; align-items: center;">
+                            TeleAuto<span class="lp-pro-chip">PRO</span>
+                        </div>
+                        <div style="font-size: 10.5px; color: #94a3b8;">Cloud Auto-Post Suite</div>
+                    </div>
+                </a>
+
+                <div class="lp-nav-actions">
+                    <select id="lpLangSelect" class="lp-lang-select" onchange="setLandingLang(this.value)" aria-label="Language">
+                        <option value="th">🌐 ไทย</option>
+                        <option value="en">🌐 EN</option>
+                        <option value="zh">🌐 中文</option>
+                        <option value="km">🌐 ខ្មែរ</option>
+                    </select>
+                    <button type="button" class="lp-btn-ghost" onclick="openAuthModal('login')" data-i18n="nav_login">เข้าสู่ระบบ</button>
+                    <button type="button" class="lp-btn-gold" onclick="openAuthModal('register')" data-i18n="nav_trial">🎁 ทดลองฟรี 1 วัน</button>
+                </div>
+            </nav>
+        </div>
+
+        <div class="lp-container">
+            <!-- Centered Executive Hero -->
+            <div class="lp-hero">
+                <div class="lp-eyebrow" data-i18n="hero_badge">✨ TELEGRAM MINI APP • CLOUD AUTO BOT 24 ชม.</div>
+                <h1>
+                    <span data-i18n="hero_title_1">บอทยิงโพสต์ Telegram อัตโนมัติ</span><br>
+                    <span class="lp-grad-gold" data-i18n="hero_title_2">เนียนเหมือนคนจริง ปิดจอนอนได้เลย</span>
+                </h1>
+                <p class="lp-hero-sub" data-i18n="hero_sub">
+                    รันบนคลาวด์เต็มระบบ 24 ชม. ด้วยเทคโนโลยี Human Stealth V2 สุ่มเวลาระฆังคว่ำ จำลองพิมพ์ก่อนส่ง ซ่อนป้าย Forward และกู้คืนคิวอัตโนมัติไม่มีหลุด
+                </p>
+
+                <div class="lp-cta-row">
+                    <button type="button" class="lp-btn-violet" onclick="openAuthModal('register')" data-i18n="cta_start">🚀 เริ่มใช้งาน / ทดลองฟรี 1 วัน</button>
+                    <button type="button" class="lp-btn-glass-lg" onclick="openAuthModal('login')" data-i18n="cta_login">✈️ เข้าสู่ระบบสมาชิก</button>
+                    <button type="button" class="lp-btn-ghost" style="padding: 13px 18px; border-radius: 14px;" onclick="replayIntroVideo()" data-i18n="cta_demo">🎬 ดูตัวอย่าง 14 วิ</button>
+                </div>
+            </div>
+
+            <!-- Interactive 3D Hero Slide Showcase -->
+            <div class="lp-showcase-frame" onmouseenter="lpSliderPaused=true" onmouseleave="lpSliderPaused=false">
+                <div class="lp-showcase-viewport" id="lpShowcaseViewport">
+                    <div class="lp-showcase-track" id="lpShowcaseTrack">
+                        <div class="lp-showcase-slide" onclick="openAuthModal('register')">
+                            <img src="/images/slide-1.jpg" alt="TeleAuto PRO - บอทยิงโพสต์ออโต้ 24 ชม." loading="eager">
+                        </div>
+                        <div class="lp-showcase-slide" onclick="document.getElementById('lpBentoSection').scrollIntoView({behavior:'smooth'})">
+                            <img src="/images/slide-2.jpg" alt="Human Stealth V2 - เนียนเหมือนคนโพสต์จริง" loading="lazy">
+                        </div>
+                        <div class="lp-showcase-slide" onclick="document.getElementById('lpPricingSection').scrollIntoView({behavior:'smooth'})">
+                            <img src="/images/slide-3.jpg" alt="แพ็กเกจสุดคุ้ม TeleAuto PRO ทดลองฟรี 1 วัน" loading="lazy">
+                        </div>
+                    </div>
+                    <button type="button" class="hero-slider-arrow prev" onclick="moveLpSlide(-1)" aria-label="ก่อนหน้า">‹</button>
+                    <button type="button" class="hero-slider-arrow next" onclick="moveLpSlide(1)" aria-label="ถัดไป">›</button>
+                    <div class="hero-slider-dots" id="lpShowcaseDots">
+                        <button type="button" class="hero-slider-dot active" onclick="goToLpSlide(0)" aria-label="สไลด์ 1"></button>
+                        <button type="button" class="hero-slider-dot" onclick="goToLpSlide(1)" aria-label="สไลด์ 2"></button>
+                        <button type="button" class="hero-slider-dot" onclick="goToLpSlide(2)" aria-label="สไลด์ 3"></button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Signature Bento Grid -->
+            <div id="lpBentoSection" class="lp-section-head">
+                <div>
+                    <h2 data-i18n="bento_heading">ทำไมมืออาชีพถึงเลือก TeleAuto PRO</h2>
+                    <p data-i18n="bento_sub">ออกแบบใหม่ทั้งหมดเพื่อความเนียน ความเสถียร และใช้งานง่ายบน Telegram Mini App</p>
+                </div>
+            </div>
+
+            <div class="bento-grid">
+                <!-- Bento 1 (Wide): Human Stealth V2 -->
+                <div class="bento-card bento-span-2 bento-stealth">
+                    <div>
+                        <span class="bento-pill">🥷 HUMAN STEALTH V2</span>
+                        <h3 class="bento-title" style="margin-top: 10px;" data-i18n="b1_title">ระบบสุ่มเวลาระฆังคว่ำ + จำลองคนพิมพ์จริง</h3>
+                        <p class="bento-desc" style="margin-top: 6px;" data-i18n="b1_desc">
+                            ไม่ยิงเป็นจังหวะตายตัวแบบบอททั่วไป สลับลำดับกลุ่มทุกรอบ แสดงสถานะกำลังพิมพ์ก่อนส่ง พักเบรกอัตโนมัติ (Coffee Break) และคูลดาวน์แก้ FloodWait ให้เอง
+                        </p>
+                    </div>
+                    <div class="bento-stealth-bars" aria-hidden="true">
+                        <div class="bento-bar" style="height: 36%;"></div>
+                        <div class="bento-bar" style="height: 58%;"></div>
+                        <div class="bento-bar" style="height: 82%;"></div>
+                        <div class="bento-bar" style="height: 100%;"></div>
+                        <div class="bento-bar" style="height: 88%;"></div>
+                        <div class="bento-bar" style="height: 66%;"></div>
+                        <div class="bento-bar" style="height: 44%;"></div>
+                        <div class="bento-bar" style="height: 76%;"></div>
+                        <div class="bento-bar" style="height: 52%;"></div>
+                        <div class="bento-bar" style="height: 32%;"></div>
+                    </div>
+                    <div class="bento-chip-list">
+                        <span class="bento-mini-chip">✍️ กำลังพิมพ์ 2–6s</span>
+                        <span class="bento-mini-chip">✨ ไร้ป้าย Forward</span>
+                        <span class="bento-mini-chip">☕ พักเบรกอัตโนมัติ</span>
+                        <span class="bento-mini-chip">🌙 พักช่วงดึก 01:00–07:00</span>
+                    </div>
+                </div>
+
+                <!-- Bento 2: Auto-Resume -->
+                <div class="bento-card bento-emerald">
+                    <div>
+                        <span class="bento-pill emerald">♻️ AUTO-RESUME 24/7</span>
+                        <h3 class="bento-title" style="margin-top: 10px;" data-i18n="b2_title">กันคิวหลุดระดับคลาวด์</h3>
+                        <p class="bento-desc" style="margin-top: 6px;" data-i18n="b2_desc">
+                            บันทึกความคืบหน้าและเวลารอบ Auto-Loop ลงฐานข้อมูลตลอดเวลา รีสตาร์ทเซิร์ฟเวอร์หรือเน็ตสะดุด ระบบส่งต่อจุดเดิมเองอัตโนมัติ
+                        </p>
+                    </div>
+                    <div class="bento-chip-list">
+                        <span class="bento-mini-chip" style="color: #6ee7b7; border-color: rgba(16,185,129,0.35);">● กู้คืนคิวอัตโนมัติ</span>
+                    </div>
+                </div>
+
+                <!-- Bento 3: Telegram Mini App Native -->
+                <div class="bento-card">
+                    <div>
+                        <span class="bento-pill sky">✈️ TELEGRAM MINI APP</span>
+                        <h3 class="bento-title" style="margin-top: 10px;" data-i18n="b3_title">เข้าใช้งาน 1 คลิกในแอป</h3>
+                        <p class="bento-desc" style="margin-top: 6px;" data-i18n="b3_desc">
+                            เปิดผ่านบอทใน Telegram ล็อกอินอัตโนมัติทันทีไม่ต้องจำรหัสผ่าน แชร์เบอร์รับ OTP 1 คลิก และดึงรายชื่อกลุ่มให้เอง
+                        </p>
+                    </div>
+                    <div class="bento-chip-list">
+                        <span class="bento-mini-chip" style="color: #7dd3fc;">⚡ 1-Click Auth</span>
+                        <span class="bento-mini-chip">📱 Auto Sync</span>
+                    </div>
+                </div>
+
+                <!-- Bento 4: Saved Messages Rotation -->
+                <div class="bento-card bento-gold">
+                    <div>
+                        <span class="bento-pill gold">🎲 SMART ROTATION</span>
+                        <h3 class="bento-title" style="margin-top: 10px;" data-i18n="b4_title">สุ่มสลับ 3–5 โพสต์เป๊ะ 100%</h3>
+                        <p class="bento-desc" style="margin-top: 6px;" data-i18n="b4_desc">
+                            ดึงโพสต์จาก Saved Messages สุ่มสลับไม่ให้ข้อความซ้ำ รักษาตาราง ฟอนต์พิเศษ รูปภาพ และอิโมจิพรีเมียมครบถ้วน
+                        </p>
+                    </div>
+                    <div class="bento-chip-list">
+                        <span class="bento-mini-chip" style="color: #fde047;">💎 อิโมจิพรีเมียมครบ</span>
+                    </div>
+                </div>
+
+                <!-- Bento 5: Bad Group Auto-Skip -->
+                <div class="bento-card">
+                    <div>
+                        <span class="bento-pill rose">🧹 AUTO CLEANUP</span>
+                        <h3 class="bento-title" style="margin-top: 10px;" data-i18n="b5_title">ตัดกลุ่มเสียอัตโนมัติ</h3>
+                        <p class="bento-desc" style="margin-top: 6px;" data-i18n="b5_desc">
+                            เจอกลุ่มปิดแชท โดนแบน หรือห้องโดนลบ ระบบติ๊กออกให้อัตโนมัติทันที ไม่เสียรอบยิงฟรีและไม่เสี่ยงโดนรายงานสแปม
+                        </p>
+                    </div>
+                    <div class="bento-chip-list">
+                        <span class="bento-mini-chip" style="color: #fda4af;">🛡️ คัดเฉพาะกลุ่มคุณภาพ</span>
+                    </div>
+                </div>
+
+                <!-- Bento 6 (Wide): Live Cloud Telemetry -->
+                <div class="bento-card bento-span-2 bento-telemetry">
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                        <span class="bento-pill emerald"><span class="lp-live-pulse" style="width:6px;height:6px;"></span> LIVE CLOUD TELEMETRY</span>
+                        <span style="font-size: 11px; color: #94a3b8;">อัปเดตสดจากเซิร์ฟเวอร์จริง</span>
+                    </div>
+                    <div class="bento-metrics-row">
+                        <div class="bento-metric-box">
+                            <div id="lpMetricSent24h" class="bento-metric-val" style="color: #34d399;">-</div>
+                            <div class="bento-metric-lbl" data-i18n="m_sent">ส่งสำเร็จ (24 ชม.)</div>
+                        </div>
+                        <div class="bento-metric-box">
+                            <div id="lpMetricGroups" class="bento-metric-val" style="color: #fde047;">-</div>
+                            <div class="bento-metric-lbl" data-i18n="m_groups">กลุ่มในระบบ</div>
+                        </div>
+                        <div class="bento-metric-box">
+                            <div id="lpMetricQueues" class="bento-metric-val" style="color: #c084fc;">-</div>
+                            <div class="bento-metric-lbl" data-i18n="m_queues">คิวรันสดตอนนี้</div>
+                        </div>
+                    </div>
+                    <p class="bento-desc" data-i18n="b6_desc">
+                        ทำงานบนคลาวด์แยกบัญชีอิสระ ปลอดภัยด้วย Telegram API อย่างเป็นทางการ ไม่เก็บรหัสผ่าน 2FA ของลูกค้า
+                    </p>
+                </div>
+            </div>
+
+            <!-- Transparent 3-Tier Pricing -->
+            <div id="lpPricingSection" class="lp-section-head">
+                <div>
+                    <h2 data-i18n="price_heading">💎 แพ็กเกจเช่าใช้งานสุดคุ้ม</h2>
+                    <p data-i18n="price_sub">สมัครสมาชิกใหม่ขอรับสิทธิ์ทดลองใช้ฟรี 1 วันเต็ม (24 ชม.) กับผู้ดูแล @huimin168 ได้ทันที</p>
+                </div>
+            </div>
+
+            <div class="lp-pricing-grid">
+                <div class="lp-price-card">
+                    <div>
+                        <div style="font-size: 13px; font-weight: 700; color: #94a3b8;">STARTER • 7 วัน</div>
+                        <div class="lp-price-num">290 <span style="font-size: 18px; color: #fde047;">฿</span></div>
+                        <div class="lp-price-sub">เฉลี่ย 41 ฿ / วัน</div>
+                        <ul class="lp-price-list">
+                            <li>✓ ใช้งานเต็มระบบ 7 วัน (คลาวด์ 24 ชม.)</li>
+                            <li>✓ Human Stealth V2 + Auto-Resume</li>
+                            <li>✓ สุ่มสลับ 3–5 โพสต์ + ตัดกลุ่มเสียอัตโนมัติ</li>
+                        </ul>
+                    </div>
+                    <button type="button" class="lp-btn-ghost" style="width: 100%; padding: 12px;" onclick="openSellerTelegram('แพ็กเกจ 7 วัน (290 บาท)')">สั่งซื้อแพ็กเกจ 7 วัน (@huimin168)</button>
+                </div>
+
+                <div class="lp-price-card featured">
+                    <div class="lp-price-tag">🔥 ขายดีที่สุด</div>
+                    <div>
+                        <div style="font-size: 13px; font-weight: 700; color: #d8b4fe;">PRO MONTHLY • 30 วัน</div>
+                        <div class="lp-price-num">890 <span style="font-size: 18px; color: #fde047;">฿</span></div>
+                        <div class="lp-price-sub">เฉลี่ย 29 ฿ / วัน (ประหยัด 29%)</div>
+                        <ul class="lp-price-list">
+                            <li>✓ ใช้งานเต็มระบบ 30 วัน (คลาวด์ 24 ชม.)</li>
+                            <li>✓ Human Stealth V2 + Auto-Loop + Auto-Resume</li>
+                            <li>✓ รักษาตาราง/รูปภาพ/อิโมจิพรีเมียมครบ 100%</li>
+                            <li>✓ ดูแลซัพพอร์ตตลอด 30 วันเต็ม</li>
+                        </ul>
+                    </div>
+                    <button type="button" class="lp-btn-gold" style="width: 100%; padding: 13px; font-size: 14px;" onclick="openSellerTelegram('แพ็กเกจ 30 วัน (890 บาท)')">🔥 สมัครแพ็กเกจ 30 วัน (@huimin168)</button>
+                </div>
+
+                <div class="lp-price-card">
+                    <div class="lp-price-tag" style="background: linear-gradient(135deg, #a855f7, #ec4899); color: #ffffff;">👑 VIP คุ้มสุด</div>
+                    <div>
+                        <div style="font-size: 13px; font-weight: 700; color: #fde047;">VIP QUARTERLY • 90 วัน</div>
+                        <div class="lp-price-num">2,190 <span style="font-size: 18px; color: #fde047;">฿</span></div>
+                        <div class="lp-price-sub">เฉลี่ย 24 ฿ / วัน (ประหยัด 480 ฿)</div>
+                        <ul class="lp-price-list">
+                            <li>✓ ใช้งานเต็มระบบยาว 90 วันเต็ม</li>
+                            <li>✓ เปลี่ยนเบอร์ Telegram ฟรีตลอดอายุ</li>
+                            <li>✓ ซัพพอร์ตคิวด่วนพิเศษจากผู้ดูแล</li>
+                        </ul>
+                    </div>
+                    <button type="button" class="lp-btn-ghost" style="width: 100%; padding: 12px;" onclick="openSellerTelegram('แพ็กเกจ 90 วัน (2,190 บาท)')">สมัครแพ็กเกจ 90 วัน (@huimin168)</button>
+                </div>
+            </div>
+
+            <footer class="lp-footer">
+                <div>© TeleAuto PRO • ระบบบอทยิงโพสต์ Telegram อัตโนมัติบนคลาวด์ 24 ชม.</div>
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <button type="button" class="lp-btn-ghost" style="padding: 7px 12px; font-size: 12px;" onclick="openSellerTelegram('ขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.)')">💬 ติดต่อผู้ดูแล @huimin168</button>
+                    <button type="button" class="lp-btn-gold" style="padding: 7px 14px; font-size: 12px;" onclick="openAuthModal('login')">เข้าสู่ระบบ →</button>
+                </div>
+            </footer>
+        </div>
+    </div>
 
     <!-- 0. INTRO PROMO VIDEO OVERLAY -->
     <div id="introOverlay" class="intro-overlay">
@@ -728,10 +1639,11 @@
     </div>
 
     <!-- 1. AUTH MODAL -->
-    <div id="authOverlay" class="auth-overlay">
+    <div id="authOverlay" class="auth-overlay" onclick="if(event.target===this) closeAuthModal()">
         <div class="auth-card">
-            <div style="display: flex; justify-content: flex-end; margin-bottom: 4px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <button type="button" class="btn-theme-toggle" onclick="toggleTheme()" id="authThemeBtn">🌙 โหมดมืด</button>
+                <button type="button" class="auth-close-btn" onclick="closeAuthModal()" aria-label="ปิดหน้าต่าง">✕</button>
             </div>
             <div class="auth-logo">
                 <img src="/images/logo.png" alt="TeleAuto PRO Logo" class="brand-logo-img">
@@ -1071,17 +1983,54 @@
         <section id="sec-admin" class="content-card" style="display: none;">
             <div class="card-header">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">👑 ระบบจัดการสมาชิก & อนุมัติวันใช้งาน</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">อนุมัติสิทธิ์ทดลองใช้ 1 วัน (24 ชม.) เพิ่มวันใช้งาน ระงับสิทธิ์ รีเซ็ตรหัสผ่าน หรือลบยูสเซอร์ออกจากระบบ</p>
+                    <h3 style="font-size: 18px; font-weight: 700;">👑 ระบบจัดการสมาชิก & มอนิเตอร์คิวสด (Admin)</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);">อนุมัติสิทธิ์ทดลองฟรี 1 วัน บวกวัน VIP ดูคิวที่กำลังยิงสด สั่งหยุดฉุกเฉิน หรือจัดการบัญชีได้ในหน้าเดียว</p>
                 </div>
                 <div class="group-toolbar">
-                    <input type="search" id="adminSearchInput" class="group-search-box" autocomplete="off" oninput="filterAdminUsers()" placeholder="🔍 ค้นหาชื่อผู้ใช้หรือเบอร์...">
-                    <button onclick="loadAdminUsers()" class="btn-primary">🔄 รีเฟรชรายชื่อ</button>
+                    <input type="search" id="adminSearchInput" class="group-search-box" autocomplete="off" oninput="filterAdminUsers()" placeholder="🔍 ค้นหาชื่อผู้ใช้, @Telegram หรือเบอร์...">
+                    <button onclick="loadAdminUsers()" class="btn-primary">🔄 รีเฟรชข้อมูลแอดมิน</button>
                 </div>
+            </div>
+
+            <div class="admin-kpi-grid">
+                <div class="admin-kpi-box" onclick="setAdminFilter('vip')" style="border-color: rgba(16, 185, 129, 0.4);">
+                    <div class="admin-kpi-label">⭐ VIP ใช้งานอยู่</div>
+                    <div id="admKpiVip" class="admin-kpi-val" style="color: #10b981;">0</div>
+                    <div id="admKpiTotalSub" class="admin-kpi-sub">ทั้งหมด 0 คน</div>
+                </div>
+                <div class="admin-kpi-box" onclick="setAdminFilter('pending')" style="border-color: rgba(244, 63, 94, 0.4);">
+                    <div class="admin-kpi-label">🔔 รออนุมัติสิทธิ์</div>
+                    <div id="admKpiPending" class="admin-kpi-val" style="color: #ef4444;">0</div>
+                    <div class="admin-kpi-sub">คลิกกรองคนรออนุมัติ</div>
+                </div>
+                <div class="admin-kpi-box" onclick="setAdminFilter('expiring')" style="border-color: rgba(245, 158, 11, 0.4);">
+                    <div class="admin-kpi-label">⏳ ใกล้หมด (≤3 วัน)</div>
+                    <div id="admKpiExpiring" class="admin-kpi-val" style="color: #f59e0b;">0</div>
+                    <div class="admin-kpi-sub">ติดตามทักต่ออายุ</div>
+                </div>
+                <div class="admin-kpi-box" onclick="setAdminFilter('running')" style="border-color: rgba(168, 85, 247, 0.5);">
+                    <div class="admin-kpi-label">⚡ คิวกำลังรันสด</div>
+                    <div id="admKpiLive" class="admin-kpi-val" style="color: var(--primary);">0</div>
+                    <div id="admKpiLiveSub" class="admin-kpi-sub">ส่งอยู่ 0 • รอวนลูป 0</div>
+                </div>
+            </div>
+
+            <div id="adminLiveQueuesWrap" style="display: none; margin-bottom: 14px;">
+                <div style="font-size: 13.5px; font-weight: 700; margin-bottom: 8px;">⚡ คิวที่กำลังทำงานอยู่ตอนนี้</div>
+                <div id="adminLiveQueuesGrid" class="admin-live-grid"></div>
             </div>
 
             <div id="adminNotifyBox" style="background: var(--surface-sub); border: 1px solid var(--border-strong); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; font-size: 12.5px;">
                 <strong>🔔 การแจ้งเตือนระบบล่าสุด:</strong> <span id="adminLatestNotifyText" style="color: var(--text-muted);">ยังไม่มีการแจ้งเตือนใหม่</span>
+            </div>
+
+            <div class="admin-filter-row">
+                <button type="button" class="admin-filter-chip active" data-af="all" onclick="setAdminFilter('all')">ทั้งหมด</button>
+                <button type="button" class="admin-filter-chip" data-af="pending" onclick="setAdminFilter('pending')">🔔 รออนุมัติ</button>
+                <button type="button" class="admin-filter-chip" data-af="vip" onclick="setAdminFilter('vip')">⭐ VIP ใช้งานอยู่</button>
+                <button type="button" class="admin-filter-chip" data-af="expiring" onclick="setAdminFilter('expiring')">⏳ ใกล้หมดอายุ</button>
+                <button type="button" class="admin-filter-chip" data-af="running" onclick="setAdminFilter('running')">⚡ กำลังยิงสด</button>
+                <button type="button" class="admin-filter-chip" data-af="expired" onclick="setAdminFilter('expired')">⛔ หมดอายุ / ระงับ</button>
             </div>
 
             <div class="table-scroll-wrap">
@@ -1983,6 +2932,7 @@
 
         async function initApp() {
             initAutoLoopUI();
+            initLandingShowcase();
             const { data: { session } } = await supabaseClient.auth.getSession();
             if (session && session.user) {
                 currentUser = session.user;
@@ -2000,8 +2950,7 @@
                 if (loggedIn) return;
             }
 
-            if (!sessionStorage.getItem('teleauto_intro_seen')) startIntroOnce();
-            else showAuthUI();
+            showLandingUI();
         }
 
         function switchAuthTab(mode) {
@@ -2085,6 +3034,8 @@
 
         function showAppUI() {
             clearIntroTimers();
+            stopLandingLiveTicker();
+            document.body.classList.remove('landing-mode');
             document.getElementById('introOverlay').style.display = 'none';
             document.getElementById('authOverlay').style.display = 'none';
             const uname = currentUser.email.split('@')[0];
@@ -2092,14 +3043,31 @@
             document.getElementById('pendingUsernameText').innerText = uname;
         }
 
-        function showAuthUI() {
+        function showLandingUI() {
+            document.body.classList.add('landing-mode');
+            document.getElementById('introOverlay').style.display = 'none';
+            document.getElementById('authOverlay').style.display = 'none';
+            startLandingLiveTicker();
+        }
+
+        function openAuthModal(mode = 'login') {
             document.getElementById('introOverlay').style.display = 'none';
             document.getElementById('authOverlay').style.display = 'flex';
+            switchAuthTab(mode);
             const tg = getTgWebApp();
             const oneClickBtn = document.getElementById('tgOneClickBtn');
             if (oneClickBtn) {
                 oneClickBtn.style.display = (tg && tg.initData) ? 'block' : 'none';
             }
+        }
+
+        function closeAuthModal() {
+            document.getElementById('authOverlay').style.display = 'none';
+        }
+
+        function showAuthUI() {
+            showLandingUI();
+            openAuthModal('login');
         }
 
         function copyPendingUsername() {
@@ -2173,6 +3141,16 @@
             finally { btn.disabled = false; btn.innerText = '💾 บันทึกรหัสผ่านใหม่'; }
         }
 
+        let adminActiveFilter = 'all';
+
+        function setAdminFilter(filter) {
+            adminActiveFilter = filter;
+            document.querySelectorAll('.admin-filter-chip').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.af === filter);
+            });
+            filterAdminUsers();
+        }
+
         async function adminResetPassword(targetUserId, username) {
             const newPassword = prompt(`ตั้งรหัสผ่านใหม่ให้กับสมาชิก "${username}" (อย่างน้อย 6 ตัวอักษร):`);
             if (!newPassword) return;
@@ -2186,55 +3164,118 @@
             } catch (e) { alert('เกิดข้อผิดพลาด: ' + e.message); }
         }
 
-        async function loadAdminNotifications() {
-            try {
-                const headers = await getAuthHeader();
-                const res = await fetch(`${BACKEND_URL}/api/admin/notifications`, { headers });
-                const result = await res.json();
-                const el = document.getElementById('adminLatestNotifyText');
-                if (result.success && el && result.notifications && result.notifications.length > 0) {
-                    const top = result.notifications[0];
-                    const t = new Date(top.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-                    el.innerText = `[${t}] ${top.title} — ${top.detail}`;
-                }
-            } catch (e) {}
+        async function adminGrantCustomDays(targetUserId, username) {
+            const raw = prompt(`ระบุจำนวนวันที่ต้องการเพิ่มให้กับ "${username}" (เช่น 15 หรือ 60):`);
+            if (!raw) return;
+            const days = parseInt(raw.trim(), 10);
+            if (isNaN(days) || days <= 0 || days > 3650) return alert('กรุณากรอกจำนวนวันเป็นตัวเลขระหว่าง 1 ถึง 3650');
+            await adminGrantDays(targetUserId, username, days, `VIP_${days}D`);
         }
 
-        async function loadAdminUsers() {
-            const tbody = document.getElementById('adminUsersTableBody');
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">กำลังโหลดรายชื่อสมาชิก...</td></tr>`;
+        async function adminForceStopQueue(targetUserId, username) {
+            if (!confirm(`ยืนยันสั่งหยุดคิวการส่งสดของ "${username}" ทันทีใช่หรือไม่?`)) return;
             try {
                 const headers = await getAuthHeader();
-                const res = await fetch(`${BACKEND_URL}/api/admin/users`, { headers });
+                const res = await fetch(`${BACKEND_URL}/api/admin/stop-queue`, { method: 'POST', headers, body: JSON.stringify({ targetUserId, username }) });
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
+                showToastNotification(`🛑 ${result.message}`);
+                await loadAdminUsers(true);
+            } catch (e) { alert('สั่งหยุดคิวไม่สำเร็จ: ' + e.message); }
+        }
+
+        async function loadAdminUsers(silent = false) {
+            const tbody = document.getElementById('adminUsersTableBody');
+            if (!silent && tbody) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">กำลังโหลดข้อมูลสมาชิก...</td></tr>`;
+            }
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/overview`, { headers });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+
                 adminUsersCache = result.users || [];
-                renderAdminUsers(adminUsersCache);
-                await loadAdminNotifications();
-            } catch (e) { tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #ef4444; padding: 24px;">เกิดข้อผิดพลาด: ${e.message}</td></tr>`; }
+                const s = result.summary || {};
+                const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+                setTxt('admKpiVip', s.activeVip ?? 0);
+                setTxt('admKpiTotalSub', `ทั้งหมด ${s.totalUsers ?? 0} คน`);
+                setTxt('admKpiPending', s.pendingApproval ?? 0);
+                setTxt('admKpiExpiring', s.expiringSoon ?? 0);
+                setTxt('admKpiLive', s.runningQueuesCount ?? 0);
+                setTxt('admKpiLiveSub', `ส่งอยู่ ${s.sendingNowCount ?? 0} • รอวนลูป ${s.waitingLoopCount ?? 0}`);
+
+                renderAdminLiveQueues(result.liveQueues || []);
+                filterAdminUsers();
+
+                const notifyEl = document.getElementById('adminLatestNotifyText');
+                if (notifyEl && result.notifications && result.notifications.length > 0) {
+                    const top = result.notifications[0];
+                    const t = new Date(top.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                    notifyEl.innerText = `[${t}] ${top.title} — ${top.detail}`;
+                }
+            } catch (e) {
+                if (!silent && tbody) {
+                    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #ef4444; padding: 24px;">เกิดข้อผิดพลาด: ${e.message}</td></tr>`;
+                }
+            }
+        }
+
+        function renderAdminLiveQueues(queues) {
+            const wrap = document.getElementById('adminLiveQueuesWrap');
+            const grid = document.getElementById('adminLiveQueuesGrid');
+            if (!wrap || !grid) return;
+            if (!queues || queues.length === 0) {
+                wrap.style.display = 'none';
+                grid.innerHTML = '';
+                return;
+            }
+            wrap.style.display = 'block';
+            grid.innerHTML = queues.map(q => {
+                const safeU = (q.username || 'member').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                const stateBadge = q.isWaitingNextLoop
+                    ? '<span class="status-badge-ok" style="background: rgba(245,158,11,0.16); color: #f59e0b;">⏳ รอรอบถัดไป</span>'
+                    : (q.isOnBreak ? '<span class="status-badge-ok" style="background: rgba(56,189,248,0.16); color: #0284c7;">☕ พักเบรก</span>' : '<span class="status-badge-ok">● กำลังส่ง</span>');
+                return `<div class="admin-live-card">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                        <strong translate="no" style="font-size: 13.5px;">👤 ${q.username}</strong>
+                        <button type="button" class="btn-grant btn-delete-user" onclick="adminForceStopQueue('${q.userId}', '${safeU}')">■ หยุดคิว</button>
+                    </div>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                        ${stateBadge}
+                        <span style="color: var(--text-muted);">สำเร็จ <strong style="color:#10b981;">${q.sent}</strong> • พลาด <strong style="color:#ef4444;">${q.failed}</strong> • เหลือ <strong>${q.remaining}/${q.total}</strong></span>
+                    </div>
+                    <div style="font-size: 11.5px; color: var(--text-muted); word-break: break-word;">${q.currentGroup || '-'} (${formatCountdownText(q.nextDelay)})</div>
+                </div>`;
+            }).join('');
         }
 
         function renderAdminUsers(users) {
             const tbody = document.getElementById('adminUsersTableBody');
-            if (!users || users.length === 0) { tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">ไม่พบรายชื่อสมาชิก</td></tr>`; return; }
+            if (!users || users.length === 0) { tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 24px;">ไม่พบรายชื่อสมาชิกตามเงื่อนไขที่เลือก</td></tr>`; return; }
             tbody.innerHTML = users.map(u => {
                 const now = new Date();
                 const expDate = u.expire_at ? new Date(u.expire_at) : null;
-                const isValid = u.is_active && expDate && expDate > now;
+                const isValid = typeof u.is_valid_vip === 'boolean' ? u.is_valid_vip : (u.is_active && expDate && expDate > now);
                 const expText = expDate ? `${expDate.getDate()}/${expDate.getMonth()+1}/${expDate.getFullYear()+543} ${expDate.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})}` : '-';
                 const tgInfo = u.tg_phone ? `${u.tg_name || ''} (${u.tg_phone})` : '<span style="color:var(--text-muted);">ยังไม่ผูกเบอร์</span>';
+                const liveTag = u.is_queue_running ? `<div style="font-size: 10.5px; color: #10b981; font-weight: 700; margin-top: 2px;">⚡ กำลังยิงสด (${u.queue_sent}/${u.queue_total})</div>` : '';
+                const statusBadge = isValid
+                    ? (u.is_expiring_soon ? `<span class="status-badge-ok" style="background: rgba(245,158,11,0.18); color: #d97706;">⏳ ใกล้หมด • ${u.plan_type || 'VIP'}</span>` : `<span class="status-badge-ok">${u.plan_type || 'VIP ใช้งานได้'}</span>`)
+                    : `<span class="status-badge-err">${u.is_pending ? '🔔 รออนุมัติ' : 'หมดอายุ / ระงับ'}</span>`;
                 return `<tr>
-                    <td translate="no" style="font-weight: 700;">${u.username}</td>
+                    <td translate="no" style="font-weight: 700;">${u.username}${liveTag}</td>
                     <td translate="no" style="font-size: 12px;">${tgInfo}</td>
-                    <td><span class="${isValid ? 'status-badge-ok' : 'status-badge-err'}">${isValid ? (u.plan_type || 'VIP ใช้งานได้') : 'รออนุมัติ / หมดอายุ'}</span></td>
+                    <td>${statusBadge}</td>
                     <td style="font-size: 12px; color: var(--text-muted); white-space: nowrap;">${isValid ? expText : '-'}</td>
                     <td><div class="admin-btn-group">
-                        <button class="btn-grant" style="background: #f3e8ff; color: #7e22ce;" onclick="adminGrantDays('${u.id}', '${u.username}', 1, 'TRIAL_24H')">+1 วัน (24ชม.)</button>
+                        <button class="btn-grant" style="background: #f3e8ff; color: #7e22ce;" onclick="adminGrantDays('${u.id}', '${u.username}', 1, 'TRIAL_24H')">+1 วัน</button>
                         <button class="btn-grant" style="background: #e0f2fe; color: #0369a1;" onclick="adminGrantDays('${u.id}', '${u.username}', 7, 'STARTER_7D')">+7 วัน</button>
                         <button class="btn-grant" style="background: #dcfce7; color: #15803d;" onclick="adminGrantDays('${u.id}', '${u.username}', 30, 'PRO_30D')">+30 วัน</button>
                         <button class="btn-grant" style="background: #fef3c7; color: #b45309;" onclick="adminGrantDays('${u.id}', '${u.username}', 90, 'VIP_90D')">+90 วัน</button>
+                        <button class="btn-grant" style="background: #fce7f3; color: #be185d;" onclick="adminGrantCustomDays('${u.id}', '${u.username}')">+กำหนดเอง</button>
                         <button class="btn-grant" style="background: #fee2e2; color: #b91c1c;" onclick="adminRevokeUser('${u.id}', '${u.username}')">ระงับ</button>
-                        <button class="btn-grant" style="background: #e2e8f0; color: #1e293b;" onclick="adminResetPassword('${u.id}', '${u.username}')">🔑 รีเซ็ตรหัส</button>
+                        <button class="btn-grant" style="background: #e2e8f0; color: #1e293b;" onclick="adminResetPassword('${u.id}', '${u.username}')">🔑 รหัส</button>
                         <button class="btn-grant btn-delete-user" onclick="adminDeleteUser('${u.id}', '${u.username}')">🗑️ ลบ</button>
                     </div></td>
                 </tr>`;
@@ -2242,8 +3283,19 @@
         }
 
         function filterAdminUsers() {
-            const kw = document.getElementById('adminSearchInput').value.toLowerCase();
-            renderAdminUsers(adminUsersCache.filter(u => (u.username || '').toLowerCase().includes(kw) || (u.tg_phone || '').toLowerCase().includes(kw) || (u.tg_name || '').toLowerCase().includes(kw)));
+            const kw = (document.getElementById('adminSearchInput')?.value || '').toLowerCase();
+            renderAdminUsers(adminUsersCache.filter(u => {
+                if (adminActiveFilter === 'pending' && !u.is_pending) return false;
+                if (adminActiveFilter === 'vip' && !u.is_valid_vip) return false;
+                if (adminActiveFilter === 'expiring' && !u.is_expiring_soon) return false;
+                if (adminActiveFilter === 'running' && !u.is_queue_running) return false;
+                if (adminActiveFilter === 'expired' && (u.is_valid_vip || u.is_pending)) return false;
+                if (!kw) return true;
+                return (u.username || '').toLowerCase().includes(kw)
+                    || (u.tg_phone || '').toLowerCase().includes(kw)
+                    || (u.tg_name || '').toLowerCase().includes(kw)
+                    || (u.tg_username || '').toLowerCase().includes(kw);
+            }));
         }
 
         async function adminGrantDays(targetUserId, username, days, planType) {
@@ -2254,7 +3306,7 @@
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
                 showToastNotification(`✅ ${result.message}`);
-                await Promise.all([loadAdminUsers(), loadUserLicense()]);
+                await Promise.all([loadAdminUsers(true), loadUserLicense()]);
             } catch (e) { alert('เกิดข้อผิดพลาด: ' + e.message); }
         }
 
@@ -2266,7 +3318,7 @@
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
                 showToastNotification(`⛔ ${result.message}`);
-                await Promise.all([loadAdminUsers(), loadUserLicense()]);
+                await Promise.all([loadAdminUsers(true), loadUserLicense()]);
             } catch (e) { alert('เกิดข้อผิดพลาด: ' + e.message); }
         }
 
@@ -2278,7 +3330,7 @@
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
                 showToastNotification(`🗑️ ${result.message}`);
-                await loadAdminUsers();
+                await loadAdminUsers(true);
             } catch (e) { alert('เกิดข้อผิดพลาดในการลบผู้ใช้: ' + e.message); }
         }
 
@@ -2362,6 +3414,8 @@
 
         let failedGroupsCache = [];
 
+        let adminPollTick = 0;
+
         function startStatusPolling() {
             if (statusInterval) clearInterval(statusInterval);
             statusInterval = setInterval(() => {
@@ -2369,6 +3423,11 @@
                 if (document.getElementById('sec-queue').style.display !== 'none') {
                     fetchExecutionLogs();
                     fetchFailedGroupsSummary();
+                }
+                const adminSec = document.getElementById('sec-admin');
+                if (adminSec && adminSec.style.display !== 'none') {
+                    adminPollTick++;
+                    if (adminPollTick % 2 === 0) loadAdminUsers(true);
                 }
             }, 3000);
         }
@@ -2898,6 +3957,252 @@
             }
             updateHeroSliderUI();
             restartHeroSliderTimer();
+        }
+
+
+        // ================= BENTO LANDING: LIVE TICKER, SLIDER & 4-LANG I18N =================
+        let lpSlideIndex = 0;
+        let lpSliderTimer = null;
+        let lpSliderPaused = false;
+        let lpTouchStartX = 0;
+        let lpTickerTimer = null;
+
+        const LP_I18N = {
+            th: {
+                nav_login: 'เข้าสู่ระบบ',
+                nav_trial: '🎁 ทดลองฟรี 1 วัน',
+                hero_badge: '✨ TELEGRAM MINI APP • CLOUD AUTO BOT 24 ชม.',
+                hero_title_1: 'บอทยิงโพสต์ Telegram อัตโนมัติ',
+                hero_title_2: 'เนียนเหมือนคนจริง ปิดจอนอนได้เลย',
+                hero_sub: 'รันบนคลาวด์เต็มระบบ 24 ชม. ด้วยเทคโนโลยี Human Stealth V2 สุ่มเวลาระฆังคว่ำ จำลองพิมพ์ก่อนส่ง ซ่อนป้าย Forward และกู้คืนคิวอัตโนมัติไม่มีหลุด',
+                cta_start: '🚀 เริ่มใช้งาน / ทดลองฟรี 1 วัน',
+                cta_login: '✈️ เข้าสู่ระบบสมาชิก',
+                cta_demo: '🎬 ดูตัวอย่าง 14 วิ',
+                bento_heading: 'ทำไมมืออาชีพถึงเลือก TeleAuto PRO',
+                bento_sub: 'ออกแบบใหม่ทั้งหมดเพื่อความเนียน ความเสถียร และใช้งานง่ายบน Telegram Mini App',
+                b1_title: 'ระบบสุ่มเวลาระฆังคว่ำ + จำลองคนพิมพ์จริง',
+                b1_desc: 'ไม่ยิงเป็นจังหวะตายตัวแบบบอททั่วไป สลับลำดับกลุ่มทุกรอบ แสดงสถานะกำลังพิมพ์ก่อนส่ง พักเบรกอัตโนมัติ (Coffee Break) และคูลดาวน์แก้ FloodWait ให้เอง',
+                b2_title: 'กันคิวหลุดระดับคลาวด์',
+                b2_desc: 'บันทึกความคืบหน้าและเวลารอบ Auto-Loop ลงฐานข้อมูลตลอดเวลา รีสตาร์ทเซิร์ฟเวอร์หรือเน็ตสะดุด ระบบส่งต่อจุดเดิมเองอัตโนมัติ',
+                b3_title: 'เข้าใช้งาน 1 คลิกในแอป',
+                b3_desc: 'เปิดผ่านบอทใน Telegram ล็อกอินอัตโนมัติทันทีไม่ต้องจำรหัสผ่าน แชร์เบอร์รับ OTP 1 คลิก และดึงรายชื่อกลุ่มให้เอง',
+                b4_title: 'สุ่มสลับ 3–5 โพสต์เป๊ะ 100%',
+                b4_desc: 'ดึงโพสต์จาก Saved Messages สุ่มสลับไม่ให้ข้อความซ้ำ รักษาตาราง ฟอนต์พิเศษ รูปภาพ และอิโมจิพรีเมียมครบถ้วน',
+                b5_title: 'ตัดกลุ่มเสียอัตโนมัติ',
+                b5_desc: 'เจอกลุ่มปิดแชท โดนแบน หรือห้องโดนลบ ระบบติ๊กออกให้อัตโนมัติทันที ไม่เสียรอบยิงฟรีและไม่เสี่ยงโดนรายงานสแปม',
+                b6_desc: 'ทำงานบนคลาวด์แยกบัญชีอิสระ ปลอดภัยด้วย Telegram API อย่างเป็นทางการ ไม่เก็บรหัสผ่าน 2FA ของลูกค้า',
+                m_sent: 'ส่งสำเร็จ (24 ชม.)',
+                m_groups: 'กลุ่มในระบบ',
+                m_queues: 'คิวรันสดตอนนี้',
+                price_heading: '💎 แพ็กเกจเช่าใช้งานสุดคุ้ม',
+                price_sub: 'สมัครสมาชิกใหม่ขอรับสิทธิ์ทดลองใช้ฟรี 1 วันเต็ม (24 ชม.) กับผู้ดูแล @huimin168 ได้ทันที'
+            },
+            en: {
+                nav_login: 'Sign In',
+                nav_trial: '🎁 1-Day Free Trial',
+                hero_badge: '✨ TELEGRAM MINI APP • 24/7 CLOUD AUTO BOT',
+                hero_title_1: 'Automated Telegram Group Posting',
+                hero_title_2: 'Human-Like Stealth, Run 24/7 on Cloud',
+                hero_sub: 'Powered by Human Stealth V2 — bell-curve random delays, live typing simulation, forward-tag hiding, auto bad-group cleanup, and persistent Auto-Resume.',
+                cta_start: '🚀 Start 1-Day Free Trial',
+                cta_login: '✈️ Member Sign In',
+                cta_demo: '🎬 Watch 14s Demo',
+                bento_heading: 'Built for Growth & Account Safety',
+                bento_sub: 'Engineered from the ground up for reliability, stealth, and native Telegram Mini App speed.',
+                b1_title: 'Bell-Curve Timing & Typing Simulation',
+                b1_desc: 'Avoids robotic intervals by shuffling group order each round, simulating typing actions, taking smart coffee breaks, and auto-cooling FloodWait limits.',
+                b2_title: 'Cloud Auto-Resume 24/7',
+                b2_desc: 'Every queue state and loop schedule is persisted to Supabase. Even after server restarts, campaigns resume automatically from the exact group.',
+                b3_title: '1-Click Telegram Mini App',
+                b3_desc: 'Instant HMAC-verified login inside Telegram without passwords, 1-tap phone OTP connect, and automatic group synchronization.',
+                b4_title: 'Smart 3–5 Post Rotation',
+                b4_desc: 'Rotates your Saved Messages posts while preserving tables, custom formatting, media, and Telegram Premium emojis 100%.',
+                b5_title: 'Auto Bad-Group Filtering',
+                b5_desc: 'Automatically unchecks write-forbidden, muted, or removed groups so every broadcast cycle hits active groups only.',
+                b6_desc: 'Isolated cloud sessions powered by the official Telegram API. We never store your 2FA password.',
+                m_sent: 'Sent (24h)',
+                m_groups: 'Groups Indexed',
+                m_queues: 'Live Queues',
+                price_heading: '💎 Simple, Transparent Plans',
+                price_sub: 'New members can claim a full 24-hour free trial directly via admin @huimin168.'
+            },
+            zh: {
+                nav_login: '登录',
+                nav_trial: '🎁 免费试用 1 天',
+                hero_badge: '✨ TELEGRAM 小程序 • 24小时云端自动发帖',
+                hero_title_1: 'Telegram 群组全自动发帖系统',
+                hero_title_2: '拟人防封技术，息屏24小时云端运行',
+                hero_sub: '搭载 Human Stealth V2 防封引擎：正态随机延迟、模拟真人输入、隐藏转发标签、自动清理失效群组，支持云端断点续传。',
+                cta_start: '🚀 立即免费试用 1 天',
+                cta_login: '✈️ 会员登录',
+                cta_demo: '🎬 14秒演示',
+                bento_heading: '为什么专业团队选择 TeleAuto PRO',
+                bento_sub: '专为高安全性、高稳定性与 Telegram 小程序原生体验打造',
+                b1_title: '正态随机延迟 + 模拟真人打字',
+                b1_desc: '拒绝机械固定频率：每轮自动打乱群组顺序、发送前模拟正在输入、智能分段休息，并自动处理 FloodWait 冷却。',
+                b2_title: '云端断点续传不掉队列',
+                b2_desc: '所有任务进度与循环时间实时同步至数据库，服务器重启或网络波动后自动从断点无缝恢复发送。',
+                b3_title: 'Telegram 小程序一键登录',
+                b3_desc: '在 Telegram 内打开即自动安全登录，无需记密码，一键授权手机号获取 OTP 并自动同步全部群组。',
+                b4_title: '3–5 条贴文智能轮换',
+                b4_desc: '自动轮换收藏夹 (Saved Messages) 中的多条文案，100% 保留表格、图片与高级会员动态表情。',
+                b5_title: '自动剔除失效/禁言群组',
+                b5_desc: '遇到禁言或无权限群组自动取消勾选，不浪费发送次数，大幅降低账号风控概率。',
+                b6_desc: '独立云端会话运行，采用 Telegram 官方协议连接，绝不保存您的两步验证 (2FA) 密码。',
+                m_sent: '24小时成功发送',
+                m_groups: '系统群组总数',
+                m_queues: '当前运行队列',
+                price_heading: '💎 超值套餐方案',
+                price_sub: '新用户注册后联系管理员 @huimin168 即可领取 24 小时免费试用权限'
+            },
+            km: {
+                nav_login: 'ចូលប្រព័ន្ធ',
+                nav_trial: '🎁 សាកល្បងឥតគិតថ្លៃ 1 ថ្ងៃ',
+                hero_badge: '✨ TELEGRAM MINI APP • បូតបង្ហោះស្វ័យប្រវត្តិ 24 ម៉ោង',
+                hero_title_1: 'ប្រព័ន្ធបង្ហោះចូលក្រុម Telegram ស្វ័យប្រវត្តិ',
+                hero_title_2: 'ធម្មជាតិដូចមនុស្សពិត ដំណើរការលើ Cloud 24 ម៉ោង',
+                hero_sub: 'ប្រើបច្ចេកវិទ្យា Human Stealth V2៖ ចៃដន្យពេលវេលា ក្លែងធ្វើការវាយអក្សរ លាក់ស្លាក Forward និងបន្តជួរស្វ័យប្រវត្តិមិនដាច់។',
+                cta_start: '🚀 ចាប់ផ្តើមសាកល្បង 1 ថ្ងៃ',
+                cta_login: '✈️ ចូលគណនីសមាជិក',
+                cta_demo: '🎬 មើលវីដេអូ 14 វិនាទី',
+                bento_heading: 'ហេតុអ្វីអ្នកជំនាញជ្រើសរើស TeleAuto PRO',
+                bento_sub: 'រចនាឡើងសម្រាប់សុវត្ថិភាពគណនី ស្ថេរភាពខ្ពស់ និងប្រើងាយក្នុង Telegram Mini App',
+                b1_title: 'ពន្យារពេលចៃដន្យ + ក្លែងធ្វើការវាយអក្សរ',
+                b1_desc: 'ប្តូរលំដាប់ក្រុមរៀងរាល់ជុំ ក្លែងធ្វើស្ថានភាពកំពុងវាយអក្សរ សម្រាកឆ្លាតវៃ និងដោះស្រាយ FloodWait ដោយស្វ័យប្រវត្តិ។',
+                b2_title: 'ប្រព័ន្ធ Auto-Resume ការពារដាច់ជួរ',
+                b2_desc: 'រក្សាទុកស្ថានភាពជួរលើ Cloud ជានិច្ច ទោះម៉ាស៊ីនមេចាប់ផ្ដើមឡើងវិញក៏ប្រព័ន្ធបន្តផ្ញើដោយស្វ័យប្រវត្តិ។',
+                b3_title: 'ចូលប្រើ 1 ចុចក្នុង Telegram Mini App',
+                b3_desc: 'បើកក្នុង Telegram ចូលប្រព័ន្ធភ្លាមដោយមិនចាំបាច់ចាំពាក្យសម្ងាត់ ទាញលេខ OTP និងទាញក្រុមដោយស្វ័យប្រវត្តិ។',
+                b4_title: 'ប្តូរសារ 3–5 ដោយស្វ័យប្រវត្តិ',
+                b4_desc: 'ទាញសារពី Saved Messages រក្សាទម្រង់តារាង រូបភាព និង Emoji ពិសេសគ្រប់ 100%។',
+                b5_title: 'ដកក្រុមដែលផ្ញើមិនបានស្វ័យប្រវត្តិ',
+                b5_desc: 'ដកធីកក្រុមបិទការផ្ញើសារដោយស្វ័យប្រវត្តិ ដើម្បីកុំឱ្យខាតពេលនិងការពារគណនី។',
+                b6_desc: 'ដំណើរការលើ Cloud ដោយសុវត្ថិភាពតាម Telegram API ផ្លូវការ មិនរក្សាទុកពាក្យសម្ងាត់ 2FA ឡើយ។',
+                m_sent: 'ផ្ញើជោគជ័យ (24 ម៉ោង)',
+                m_groups: 'ក្រុមក្នុងប្រព័ន្ធ',
+                m_queues: 'ជួរកំពុងដំណើរការ',
+                price_heading: '💎 កញ្ចប់តម្លៃពិសេស',
+                price_sub: 'សមាជិកថ្មីអាចទាក់ទងអ្នកគ្រប់គ្រង @huimin168 ដើម្បីសុំសាកល្បងឥតគិតថ្លៃ 1 ថ្ងៃ (24 ម៉ោង)'
+            }
+        };
+
+        function setLandingLang(lang) {
+            const dict = LP_I18N[lang] || LP_I18N.th;
+            localStorage.setItem('teleauto_lang', lang);
+            const sel = document.getElementById('lpLangSelect');
+            if (sel && sel.value !== lang) sel.value = lang;
+            document.querySelectorAll('#landingPage [data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (dict[key]) el.innerText = dict[key];
+            });
+        }
+
+        function updateLpSliderUI() {
+            const track = document.getElementById('lpShowcaseTrack');
+            if (!track) return;
+            track.style.transform = `translateX(-${lpSlideIndex * 100}%)`;
+            document.querySelectorAll('#lpShowcaseDots .hero-slider-dot').forEach((d, idx) => {
+                d.classList.toggle('active', idx === lpSlideIndex);
+            });
+        }
+
+        function goToLpSlide(index) {
+            const track = document.getElementById('lpShowcaseTrack');
+            const count = track ? track.children.length : 0;
+            if (!count) return;
+            lpSlideIndex = ((index % count) + count) % count;
+            updateLpSliderUI();
+        }
+
+        function moveLpSlide(step) {
+            goToLpSlide(lpSlideIndex + step);
+        }
+
+        function initLandingShowcase() {
+            const savedLang = localStorage.getItem('teleauto_lang') || 'th';
+            setLandingLang(savedLang);
+
+            const vp = document.getElementById('lpShowcaseViewport');
+            if (vp && !vp.dataset.swipeBound) {
+                vp.dataset.swipeBound = '1';
+                vp.addEventListener('touchstart', (e) => {
+                    lpTouchStartX = e.changedTouches[0].screenX;
+                    lpSliderPaused = true;
+                }, { passive: true });
+                vp.addEventListener('touchend', (e) => {
+                    const diff = lpTouchStartX - e.changedTouches[0].screenX;
+                    if (Math.abs(diff) > 35) moveLpSlide(diff > 0 ? 1 : -1);
+                    lpSliderPaused = false;
+                }, { passive: true });
+            }
+
+            if (lpSliderTimer) clearInterval(lpSliderTimer);
+            lpSliderTimer = setInterval(() => {
+                if (!lpSliderPaused && document.body.classList.contains('landing-mode')) {
+                    moveLpSlide(1);
+                }
+            }, 4600);
+        }
+
+        function escapeTickerHtml(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        async function fetchLandingLiveTicker() {
+            if (!document.body.classList.contains('landing-mode')) return;
+            try {
+                const res = await fetch(`${BACKEND_URL}/api/public/live-ticker`);
+                const data = await res.json();
+                if (!data || !data.success) return;
+
+                const sent24 = data.sent24h || 0;
+                const groups = data.totalGroups || 0;
+                const queues = data.activeQueues || 0;
+
+                const elSent = document.getElementById('lpMetricSent24h');
+                const elGrp = document.getElementById('lpMetricGroups');
+                const elQ = document.getElementById('lpMetricQueues');
+                if (elSent) elSent.innerText = sent24.toLocaleString();
+                if (elGrp) elGrp.innerText = groups.toLocaleString();
+                if (elQ) elQ.innerText = queues.toLocaleString();
+
+                const track = document.getElementById('lpTickerTrack');
+                if (!track) return;
+
+                const pills = [
+                    `<span class="lp-ticker-item stat-emerald">✅ ส่งสำเร็จ 24 ชม.: ${sent24.toLocaleString()} โพสต์</span>`,
+                    `<span class="lp-ticker-item stat-gold">📁 กลุ่มในระบบ: ${groups.toLocaleString()} กลุ่ม</span>`,
+                    `<span class="lp-ticker-item">⚡ คิวรันสด: ${queues} งาน</span>`
+                ];
+
+                const recent = Array.isArray(data.recentDeliveries) ? data.recentDeliveries : [];
+                if (recent.length > 0) {
+                    recent.forEach(item => {
+                        pills.push(`<span class="lp-ticker-item">🚀 <strong style="color:#ffffff;">${escapeTickerHtml(item.group)}</strong> <span style="color:#34d399;">ส่งสำเร็จ</span> • ${escapeTickerHtml(item.time)}</span>`);
+                    });
+                } else {
+                    pills.push(`<span class="lp-ticker-item">🛡️ Human Stealth V2 • สุ่มเวลาระฆังคว่ำ + พักเบรก</span>`);
+                    pills.push(`<span class="lp-ticker-item">♻️ Auto-Resume • กันคิวหลุด 24 ชม.</span>`);
+                    pills.push(`<span class="lp-ticker-item">✈️ Telegram Mini App • ล็อกอิน 1 คลิก</span>`);
+                }
+
+                const htmlStr = pills.join('');
+                // Duplicate seamlessly for smooth infinite horizontal marquee
+                track.innerHTML = htmlStr + htmlStr;
+            } catch (e) {}
+        }
+
+        function startLandingLiveTicker() {
+            fetchLandingLiveTicker();
+            if (lpTickerTimer) clearInterval(lpTickerTimer);
+            lpTickerTimer = setInterval(fetchLandingLiveTicker, 15000);
+        }
+
+        function stopLandingLiveTicker() {
+            if (lpTickerTimer) {
+                clearInterval(lpTickerTimer);
+                lpTickerTimer = null;
+            }
         }
 
         window.onload = () => {
