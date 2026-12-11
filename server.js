@@ -10,8 +10,11 @@ const { StringSession } = require('telegram/sessions');
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json());
+
+const AUTO_TRIAL_ENABLED = (process.env.AUTO_TRIAL_ENABLED || 'true').toLowerCase() !== 'false';
 
 const PORT = process.env.PORT || 3000;
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -232,6 +235,262 @@ async function hydrateUserConfigFromDB(userId) {
             }
         }
     } catch (e) {}
+}
+
+// ================= ANTI-REPEAT-TRIAL & IP/DEVICE GUARD =================
+
+const memFingerprints = new Map(); // userId -> { user_id, username, ip_address, device_id, browser_id, tg_id, tg_phone, updated_at }
+const memTrialClaims = [];         // [{ user_id, username, ip_address, device_id, browser_id, tg_id, tg_phone, created_at }]
+const blockedIpsMap = new Map();   // ip_address -> { ip_address, reason, blocked_by, created_at }
+let trialTablesReady = true;
+let trialTableWarned = false;
+
+function normalizeClientIp(raw) {
+    if (!raw) return 'unknown';
+    let ip = String(raw).split(',')[0].trim();
+    if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+    if (ip === '::1') ip = '127.0.0.1';
+    return ip.slice(0, 64) || 'unknown';
+}
+
+function getClientIp(req) {
+    const raw = req.headers['cf-connecting-ip']
+        || req.headers['x-forwarded-for']
+        || req.headers['x-real-ip']
+        || req.ip
+        || (req.socket && req.socket.remoteAddress)
+        || '';
+    return normalizeClientIp(raw);
+}
+
+function sanitizeFpToken(val) {
+    const s = String(val || '').trim().replace(/[^a-zA-Z0-9._:-]/g, '').slice(0, 80);
+    return s.length >= 6 ? s : '';
+}
+
+function getClientFingerprint(req) {
+    return {
+        ip: getClientIp(req),
+        deviceId: sanitizeFpToken(req.headers['x-device-id'] || (req.body && req.body.deviceId)),
+        browserId: sanitizeFpToken(req.headers['x-browser-id'] || (req.body && req.body.browserId))
+    };
+}
+
+function handleTrialTableError(err, ctx) {
+    const msg = String((err && err.message) || '');
+    if (
+        (msg.includes('trial_claims') || msg.includes('user_fingerprints') || msg.includes('blocked_ips')) &&
+        (msg.includes('does not exist') || msg.includes('schema cache'))
+    ) {
+        trialTablesReady = false;
+        if (!trialTableWarned) {
+            trialTableWarned = true;
+            console.warn('⚠️ ยังไม่พบตาราง trial_claims / user_fingerprints / blocked_ips ใน Supabase — ระบบจะป้องกันชั่วคราวใน RAM จนกว่าจะรัน SQL');
+        }
+        return true;
+    }
+    if (msg) console.error(`${ctx} error:`, msg);
+    return false;
+}
+
+async function loadSecurityTablesOnStartup() {
+    try {
+        const [claimsRes, fpRes, banRes] = await Promise.all([
+            supabase.from('trial_claims').select('*').order('created_at', { ascending: false }).limit(5000),
+            supabase.from('user_fingerprints').select('*').limit(5000),
+            supabase.from('blocked_ips').select('*').limit(5000)
+        ]);
+
+        if (claimsRes.error && handleTrialTableError(claimsRes.error, 'load trial_claims')) return;
+        if (fpRes.error && handleTrialTableError(fpRes.error, 'load user_fingerprints')) return;
+        if (banRes.error && handleTrialTableError(banRes.error, 'load blocked_ips')) return;
+
+        memTrialClaims.length = 0;
+        for (const r of (claimsRes.data || [])) memTrialClaims.push(r);
+
+        memFingerprints.clear();
+        for (const r of (fpRes.data || [])) {
+            if (r && r.user_id) memFingerprints.set(r.user_id, r);
+        }
+
+        blockedIpsMap.clear();
+        for (const r of (banRes.data || [])) {
+            if (r && r.ip_address) blockedIpsMap.set(r.ip_address, r);
+        }
+
+        console.log(`🛡️ Anti-Repeat-Trial Guard พร้อมใช้งาน (บันทึกทดลอง ${memTrialClaims.length} รายการ | แบน IP ${blockedIpsMap.size} รายการ)`);
+    } catch (e) {
+        console.error('loadSecurityTablesOnStartup error:', e.message);
+    }
+}
+
+function isIpBlocked(ip) {
+    if (!ip || ip === 'unknown' || ip === '127.0.0.1') return null;
+    return blockedIpsMap.get(ip) || null;
+}
+
+async function upsertUserFingerprint(userId, patch = {}) {
+    if (!userId) return;
+    const prev = memFingerprints.get(userId) || { user_id: userId };
+    const merged = {
+        user_id: userId,
+        username: patch.username || prev.username || null,
+        ip_address: (patch.ip_address && patch.ip_address !== 'unknown') ? patch.ip_address : (prev.ip_address || null),
+        device_id: patch.device_id || prev.device_id || null,
+        browser_id: patch.browser_id || prev.browser_id || null,
+        tg_id: patch.tg_id ? String(patch.tg_id) : (prev.tg_id || null),
+        tg_phone: patch.tg_phone || prev.tg_phone || null,
+        updated_at: new Date().toISOString()
+    };
+    memFingerprints.set(userId, merged);
+
+    if (!trialTablesReady) return;
+    try {
+        const { error } = await supabase
+            .from('user_fingerprints')
+            .upsert(merged, { onConflict: 'user_id' });
+        if (error) handleTrialTableError(error, 'upsertUserFingerprint');
+    } catch (e) {}
+}
+
+function matchTrialAbuseFromList(claims, check, excludeUserId = null) {
+    const reasons = [];
+    let matchedClaim = null;
+
+    for (const c of claims) {
+        if (!c) continue;
+        if (excludeUserId && c.user_id === excludeUserId) continue;
+
+        const hits = [];
+        if (check.user_id && c.user_id && c.user_id === check.user_id) {
+            hits.push('บัญชีนี้เคยทดลองฟรีไปแล้ว');
+        }
+        if (check.ip_address && check.ip_address !== 'unknown' && c.ip_address && c.ip_address === check.ip_address) {
+            hits.push(`IP ซ้ำ (${check.ip_address})`);
+        }
+        if (check.browser_id && c.browser_id && c.browser_id === check.browser_id) {
+            hits.push('เบราว์เซอร์/เครื่องเดิม');
+        }
+        if (check.device_id && c.device_id && c.device_id === check.device_id) {
+            hits.push('ลายนิ้วมืออุปกรณ์ซ้ำ');
+        }
+        if (check.tg_id && c.tg_id && String(c.tg_id) === String(check.tg_id)) {
+            hits.push('บัญชี Telegram ID นี้เคยทดลองแล้ว');
+        }
+        if (check.tg_phone && c.tg_phone && c.tg_phone === check.tg_phone) {
+            hits.push(`เบอร์ Telegram (${check.tg_phone}) เคยทดลองแล้ว`);
+        }
+
+        if (hits.length > 0) {
+            matchedClaim = c;
+            reasons.push(...hits);
+            break;
+        }
+    }
+
+    if (matchedClaim) {
+        return {
+            eligible: false,
+            matchedBy: [...new Set(reasons)],
+            previousUser: matchedClaim.username || matchedClaim.user_id || 'ผู้ใช้เดิม',
+            claimedAt: matchedClaim.created_at || null
+        };
+    }
+    return { eligible: true, matchedBy: [], previousUser: null, claimedAt: null };
+}
+
+async function checkTrialEligibility(check, excludeUserId = null) {
+    let claims = memTrialClaims;
+    if (trialTablesReady) {
+        try {
+            const { data, error } = await supabase
+                .from('trial_claims')
+                .select('*')
+                .order('created_at', { ascending: false })
+                .limit(5000);
+            if (!error && Array.isArray(data)) {
+                memTrialClaims.length = 0;
+                for (const r of data) memTrialClaims.push(r);
+                claims = memTrialClaims;
+            } else if (error) {
+                handleTrialTableError(error, 'checkTrialEligibility');
+            }
+        } catch (e) {}
+    }
+    return matchTrialAbuseFromList(claims, check, excludeUserId);
+}
+
+async function recordTrialClaim(record) {
+    const cleanRec = {
+        user_id: record.user_id,
+        username: record.username || null,
+        ip_address: (record.ip_address && record.ip_address !== 'unknown') ? record.ip_address : null,
+        device_id: record.device_id || null,
+        browser_id: record.browser_id || null,
+        tg_id: record.tg_id ? String(record.tg_id) : null,
+        tg_phone: record.tg_phone || null,
+        created_at: new Date().toISOString()
+    };
+
+    const existingIdx = memTrialClaims.findIndex(c => c.user_id === cleanRec.user_id);
+    if (existingIdx >= 0) {
+        memTrialClaims[existingIdx] = {
+            ...memTrialClaims[existingIdx],
+            username: cleanRec.username || memTrialClaims[existingIdx].username,
+            ip_address: cleanRec.ip_address || memTrialClaims[existingIdx].ip_address,
+            device_id: cleanRec.device_id || memTrialClaims[existingIdx].device_id,
+            browser_id: cleanRec.browser_id || memTrialClaims[existingIdx].browser_id,
+            tg_id: cleanRec.tg_id || memTrialClaims[existingIdx].tg_id,
+            tg_phone: cleanRec.tg_phone || memTrialClaims[existingIdx].tg_phone
+        };
+    } else {
+        memTrialClaims.unshift(cleanRec);
+    }
+
+    if (!trialTablesReady) return;
+    try {
+        const merged = memTrialClaims.find(c => c.user_id === cleanRec.user_id) || cleanRec;
+        const { error } = await supabase
+            .from('trial_claims')
+            .upsert({
+                user_id: merged.user_id,
+                username: merged.username,
+                ip_address: merged.ip_address,
+                device_id: merged.device_id,
+                browser_id: merged.browser_id,
+                tg_id: merged.tg_id,
+                tg_phone: merged.tg_phone
+            }, { onConflict: 'user_id' });
+        if (error) handleTrialTableError(error, 'recordTrialClaim');
+    } catch (e) {}
+}
+
+async function blockIpAddress(ip, reason, blockedBy) {
+    const cleanIp = normalizeClientIp(ip);
+    if (!cleanIp || cleanIp === 'unknown' || cleanIp === '127.0.0.1') {
+        throw new Error('ไม่พบ IP Address ที่ถูกต้องสำหรับจำกัดสิทธิ์');
+    }
+    const row = {
+        ip_address: cleanIp,
+        reason: reason || 'จำกัด IP โดยผู้ดูแลระบบ (ป้องกันทดลองซ้ำ)',
+        blocked_by: blockedBy || 'admin',
+        created_at: new Date().toISOString()
+    };
+    blockedIpsMap.set(cleanIp, row);
+    if (trialTablesReady) {
+        const { error } = await supabase.from('blocked_ips').upsert(row, { onConflict: 'ip_address' });
+        if (error) handleTrialTableError(error, 'blockIpAddress');
+    }
+    return row;
+}
+
+async function unblockIpAddress(ip) {
+    const cleanIp = normalizeClientIp(ip);
+    blockedIpsMap.delete(cleanIp);
+    if (trialTablesReady) {
+        const { error } = await supabase.from('blocked_ips').delete().eq('ip_address', cleanIp);
+        if (error) handleTrialTableError(error, 'unblockIpAddress');
+    }
 }
 
 const HUMAN_PROFILES = {
@@ -661,6 +920,24 @@ async function getLatestSavedPosts(client) {
 app.post('/api/auth/register-pending', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const isNewRegistration = Boolean(req.body && req.body.isNewRegistration);
+    const fp = getClientFingerprint(req);
+    const uname = (req.user.email || '').split('@')[0];
+
+    await upsertUserFingerprint(userId, {
+        username: uname,
+        ip_address: fp.ip,
+        device_id: fp.deviceId,
+        browser_id: fp.browserId,
+        tg_id: req.user.user_metadata && req.user.user_metadata.tg_id
+    });
+
+    const ipBan = !req.isAdmin ? isIpBlocked(fp.ip) : null;
+    if (ipBan) {
+        return res.status(403).json({
+            success: false,
+            error: `เครือข่าย (IP: ${fp.ip}) ถูกจำกัดสิทธิ์การใช้งาน (${ipBan.reason || 'ป้องกันการทดลองซ้ำ'}) กรุณาติดต่อผู้ดูแล @huimin168`
+        });
+    }
 
     try {
         const { data: existing } = await supabase
@@ -679,8 +956,16 @@ app.post('/api/auth/register-pending', authenticateUser, async (req, res) => {
                     expire_at: new Date(0).toISOString()
                 }, { onConflict: 'user_id' });
 
-            const uname = (req.user.email || '').split('@')[0];
-            pushAdminNotification('มีสมาชิกสมัครใหม่ (รออนุมัติ)', `Username: ${uname} รอแอดมินกดอนุมัติสิทธิ์`);
+            const trialChk = await checkTrialEligibility({
+                user_id: userId,
+                ip_address: fp.ip,
+                device_id: fp.deviceId,
+                browser_id: fp.browserId
+            });
+            const dupTag = !trialChk.eligible
+                ? ` ⚠️ [พบประวัติเคยทดลองซ้ำ: ${trialChk.matchedBy.join(', ')} | เดิม: ${trialChk.previousUser}]`
+                : '';
+            pushAdminNotification('มีสมาชิกสมัครใหม่', `Username: ${uname} | IP: ${fp.ip}${dupTag}`);
         }
 
         return res.json({ success: true, message: 'บันทึกสถานะรออนุมัติเรียบร้อย' });
@@ -818,6 +1103,25 @@ app.post('/api/auth/telegram-miniapp', async (req, res) => {
             );
         }
 
+        const fp = getClientFingerprint(req);
+        const chosenUname = (targetUser.email || '').split('@')[0];
+        const isTargetAdmin = ADMIN_EMAILS.includes((targetUser.email || '').toLowerCase());
+        await upsertUserFingerprint(targetUser.id, {
+            username: chosenUname,
+            ip_address: fp.ip,
+            device_id: fp.deviceId,
+            browser_id: fp.browserId,
+            tg_id: tgId
+        });
+
+        const ipBan = !isTargetAdmin ? isIpBlocked(fp.ip) : null;
+        if (ipBan) {
+            return res.status(403).json({
+                success: false,
+                error: `เครือข่าย (IP: ${fp.ip}) ถูกจำกัดสิทธิ์การใช้งาน กรุณาติดต่อผู้ดูแล @huimin168`
+            });
+        }
+
         // สร้าง Magic Link Token เพื่อให้ฝั่งหน้าเว็บล็อกอินเข้า Supabase Session ได้ทันที
         const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
             type: 'magiclink',
@@ -842,6 +1146,20 @@ app.post('/api/auth/telegram-miniapp', async (req, res) => {
 
 app.get('/api/license/status', authenticateUser, async (req, res) => {
     const userId = req.user.id;
+    const uname = (req.user.email || '').split('@')[0];
+    const fp = getClientFingerprint(req);
+    const tgMetaId = req.user.user_metadata && req.user.user_metadata.tg_id ? String(req.user.user_metadata.tg_id) : null;
+
+    await upsertUserFingerprint(userId, {
+        username: uname,
+        ip_address: fp.ip,
+        device_id: fp.deviceId,
+        browser_id: fp.browserId,
+        tg_id: tgMetaId
+    });
+
+    const ipBan = !req.isAdmin ? isIpBlocked(fp.ip) : null;
+
     try {
         const { data, error } = await supabase
             .from('licenses')
@@ -851,31 +1169,181 @@ app.get('/api/license/status', authenticateUser, async (req, res) => {
 
         if (error) throw error;
 
-        if (!data || data.is_active !== true || data.plan_type === 'PENDING_APPROVAL') {
+        const isPendingOrNone = !data || data.is_active !== true || data.plan_type === 'PENDING_APPROVAL';
+        const expireDate = data && data.expire_at ? new Date(data.expire_at) : null;
+        const isExpired = !expireDate || isNaN(expireDate.getTime()) || new Date() > expireDate;
+
+        if (ipBan) {
             return res.json({
                 valid: false,
                 isAdmin: req.isAdmin,
-                message: 'รออนุมัติสิทธิ์ (รอแอดมินอนุมัติสิทธิ์ใช้งาน)'
+                ipBlocked: true,
+                autoTrialEnabled: AUTO_TRIAL_ENABLED,
+                trialEligible: false,
+                trialBlockedReason: `เครือข่าย (IP: ${fp.ip}) ถูกจำกัดสิทธิ์การใช้งาน (${ipBan.reason || 'ป้องกันทดลองซ้ำ'})`,
+                message: 'IP ของคุณถูกจำกัดสิทธิ์ (ติดต่อ @huimin168)'
             });
         }
 
-        const expireDate = new Date(data.expire_at);
-        if (isNaN(expireDate.getTime()) || new Date() > expireDate) {
+        if (isPendingOrNone || isExpired) {
+            const trialCheck = await checkTrialEligibility({
+                user_id: userId,
+                ip_address: fp.ip,
+                device_id: fp.deviceId,
+                browser_id: fp.browserId,
+                tg_id: tgMetaId
+            });
+
+            const alreadyHadPaidOrRevoked = Boolean(
+                data &&
+                data.plan_type &&
+                data.plan_type !== 'PENDING_APPROVAL'
+            );
+
+            const canClaimTrial = AUTO_TRIAL_ENABLED && !alreadyHadPaidOrRevoked && trialCheck.eligible;
+            let blockedReason = '';
+            if (!trialCheck.eligible) {
+                blockedReason = `เครื่องหรือเครือข่ายนี้เคยใช้สิทธิ์ทดลองฟรีไปแล้ว (${trialCheck.matchedBy.join(', ')}) ไม่สามารถทดลองซ้ำได้`;
+            } else if (alreadyHadPaidOrRevoked) {
+                blockedReason = data.plan_type === 'TRIAL_24H' || data.plan_type === 'TRIAL_BLOCKED'
+                    ? 'บัญชีนี้เคยใช้สิทธิ์ทดลองฟรีไปแล้ว กรุณาเลือกแพ็กเกจ VIP เพื่อใช้งานต่อ'
+                    : 'สิทธิ์ VIP เดิมหมดอายุแล้ว กรุณาต่ออายุแพ็กเกจกับผู้ดูแล @huimin168';
+            }
+
             return res.json({
                 valid: false,
                 isAdmin: req.isAdmin,
-                message: 'สิทธิ์หมดอายุแล้ว (ติดต่อแอดมินเพื่อต่ออายุ)'
+                ipBlocked: false,
+                autoTrialEnabled: AUTO_TRIAL_ENABLED,
+                trialEligible: canClaimTrial,
+                trialBlockedReason: blockedReason,
+                plan: data ? data.plan_type : 'PENDING_APPROVAL',
+                message: blockedReason || 'รออนุมัติสิทธิ์ (หรือกดรับสิทธิ์ทดลองฟรี 1 วัน)'
             });
         }
 
         return res.json({
             valid: true,
             isAdmin: req.isAdmin,
+            ipBlocked: false,
+            autoTrialEnabled: AUTO_TRIAL_ENABLED,
+            trialEligible: false,
             expireDate: data.expire_at,
             plan: data.plan_type || 'VIP'
         });
     } catch (err) {
         return res.status(500).json({ valid: false, isAdmin: req.isAdmin, message: err.message });
+    }
+});
+
+// ================= SELF-SERVICE 1-DAY TRIAL (STRICT IP / DEVICE / TG LOCK) =================
+
+app.post('/api/trial/claim', authenticateUser, async (req, res) => {
+    if (!AUTO_TRIAL_ENABLED) {
+        return res.status(403).json({
+            success: false,
+            error: 'ขณะนี้ระบบรับสิทธิ์ทดลองอัตโนมัติปิดอยู่ กรุณาทักผู้ดูแล @huimin168 เพื่อขออนุมัติสิทธิ์ครับ'
+        });
+    }
+
+    const userId = req.user.id;
+    const uname = (req.user.email || '').split('@')[0];
+    const fp = getClientFingerprint(req);
+    const tgMetaId = req.user.user_metadata && req.user.user_metadata.tg_id ? String(req.user.user_metadata.tg_id) : null;
+
+    await upsertUserFingerprint(userId, {
+        username: uname,
+        ip_address: fp.ip,
+        device_id: fp.deviceId,
+        browser_id: fp.browserId,
+        tg_id: tgMetaId
+    });
+
+    if (!req.isAdmin) {
+        const ipBan = isIpBlocked(fp.ip);
+        if (ipBan) {
+            return res.status(403).json({
+                success: false,
+                error: `เครือข่าย IP (${fp.ip}) ถูกจำกัดสิทธิ์การใช้งาน ไม่สามารถรับสิทธิ์ทดลองฟรีได้ กรุณาติดต่อ @huimin168`
+            });
+        }
+    }
+
+    try {
+        const { data: existingLic } = await supabase
+            .from('licenses')
+            .select('*')
+            .eq('user_id', userId)
+            .maybeSingle();
+
+        if (existingLic && existingLic.plan_type && existingLic.plan_type !== 'PENDING_APPROVAL') {
+            return res.status(403).json({
+                success: false,
+                error: 'บัญชีนี้เคยได้รับสิทธิ์ใช้งานไปแล้ว ไม่สามารถกดรับสิทธิ์ทดลองฟรีซ้ำได้ครับ'
+            });
+        }
+
+        const { data: acc } = await supabase
+            .from('accounts')
+            .select('phone')
+            .eq('user_id', userId)
+            .maybeSingle();
+
+        const trialCheck = await checkTrialEligibility({
+            user_id: userId,
+            ip_address: fp.ip,
+            device_id: fp.deviceId,
+            browser_id: fp.browserId,
+            tg_id: tgMetaId,
+            tg_phone: acc ? acc.phone : null
+        });
+
+        if (!trialCheck.eligible) {
+            pushAdminNotification(
+                '🚨 สกัดการขอทดลองฟรีซ้ำ',
+                `ผู้ใช้ "${uname}" พยายามรับทดลองฟรีซ้ำ • ตรวจพบ: ${trialCheck.matchedBy.join(', ')} (เคยใช้โดย: ${trialCheck.previousUser})`
+            );
+            return res.status(403).json({
+                success: false,
+                duplicateTrial: true,
+                error: `ไม่สามารถรับสิทธิ์ทดลองฟรีซ้ำได้ — ตรวจพบว่าเครื่องหรือเครือข่ายนี้เคยใช้สิทธิ์ไปแล้ว (${trialCheck.matchedBy.join(', ')}) กรุณาสมัครแพ็กเกจ VIP กับ @huimin168 ครับ`
+            });
+        }
+
+        const newExpire = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const { error: upsertErr } = await supabase
+            .from('licenses')
+            .upsert({
+                user_id: userId,
+                is_active: true,
+                plan_type: 'TRIAL_24H',
+                expire_at: newExpire.toISOString()
+            }, { onConflict: 'user_id' });
+
+        if (upsertErr) throw upsertErr;
+
+        await recordTrialClaim({
+            user_id: userId,
+            username: uname,
+            ip_address: fp.ip,
+            device_id: fp.deviceId,
+            browser_id: fp.browserId,
+            tg_id: tgMetaId,
+            tg_phone: acc ? acc.phone : null
+        });
+
+        pushAdminNotification(
+            '🎁 สมาชิกเปิดทดลองฟรี 1 วันอัตโนมัติ',
+            `Username: ${uname} | IP: ${fp.ip} • ล็อก IP และรหัสเครื่องเรียบร้อย`
+        );
+
+        return res.json({
+            success: true,
+            expireDate: newExpire.toISOString(),
+            message: '🎉 เปิดสิทธิ์ทดลองใช้งานฟรี 1 วัน (24 ชม.) เรียบร้อยแล้ว! ระบบบันทึกสิทธิ์ตามเครื่องและ IP ของคุณ (1 สิทธิ์/เครื่อง)'
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
     }
 });
 
@@ -960,8 +1428,34 @@ async function buildAdminDashboardData() {
     const { data: licenses } = await supabase.from('licenses').select('*');
     const { data: accounts } = await supabase.from('accounts').select('user_id, phone, first_name');
 
+    if (trialTablesReady) {
+        const [fpRes, claimRes, banRes] = await Promise.all([
+            supabase.from('user_fingerprints').select('*').limit(5000),
+            supabase.from('trial_claims').select('*').limit(5000),
+            supabase.from('blocked_ips').select('*').limit(5000)
+        ]);
+        if (!fpRes.error && Array.isArray(fpRes.data)) {
+            memFingerprints.clear();
+            for (const r of fpRes.data) if (r && r.user_id) memFingerprints.set(r.user_id, r);
+        }
+        if (!claimRes.error && Array.isArray(claimRes.data)) {
+            memTrialClaims.length = 0;
+            for (const r of claimRes.data) memTrialClaims.push(r);
+        }
+        if (!banRes.error && Array.isArray(banRes.data)) {
+            blockedIpsMap.clear();
+            for (const r of banRes.data) if (r && r.ip_address) blockedIpsMap.set(r.ip_address, r);
+        }
+    }
+
     const licenseMap = new Map((licenses || []).map(l => [l.user_id, l]));
     const accountMap = new Map((accounts || []).map(a => [a.user_id, a]));
+    const ipCounts = new Map();
+    for (const fpRow of memFingerprints.values()) {
+        if (fpRow.ip_address && fpRow.ip_address !== 'unknown') {
+            ipCounts.set(fpRow.ip_address, (ipCounts.get(fpRow.ip_address) || 0) + 1);
+        }
+    }
     const nowMs = Date.now();
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
 
@@ -999,6 +1493,17 @@ async function buildAdminDashboardData() {
 
             if (acc && acc.phone) linkedTelegram++;
 
+            const fpRow = memFingerprints.get(u.id) || {};
+            const userIp = fpRow.ip_address || null;
+            const userTgId = fpRow.tg_id || (u.user_metadata && u.user_metadata.tg_id ? String(u.user_metadata.tg_id) : null);
+            const dupCheck = matchTrialAbuseFromList(memTrialClaims, {
+                ip_address: userIp,
+                device_id: fpRow.device_id,
+                browser_id: fpRow.browser_id,
+                tg_id: userTgId,
+                tg_phone: (acc && acc.phone) || fpRow.tg_phone || null
+            }, u.id);
+
             return {
                 id: u.id,
                 username,
@@ -1014,6 +1519,11 @@ async function buildAdminDashboardData() {
                 tg_name: acc ? acc.first_name : null,
                 auth_provider: (u.user_metadata && u.user_metadata.auth_provider) || 'password',
                 tg_username: (u.user_metadata && u.user_metadata.tg_username) || null,
+                last_ip: userIp,
+                ip_shared_count: userIp ? (ipCounts.get(userIp) || 1) : 0,
+                is_ip_banned: Boolean(userIp && blockedIpsMap.has(userIp)),
+                has_trial_duplicate: !dupCheck.eligible,
+                trial_duplicate_note: !dupCheck.eligible ? `${dupCheck.matchedBy.join(', ')} (เดิม: ${dupCheck.previousUser})` : null,
                 is_queue_running: isQueueRunning,
                 queue_sent: isQueueRunning ? (q.sent || 0) : 0,
                 queue_failed: isQueueRunning ? (q.failed || 0) : 0,
@@ -1114,7 +1624,7 @@ app.post('/api/admin/stop-queue', authenticateUser, requireAdmin, async (req, re
 });
 
 app.post('/api/admin/grant-license', authenticateUser, requireAdmin, async (req, res) => {
-    const { targetUserId, days, planType } = req.body;
+    const { targetUserId, days, planType, forceOverride } = req.body || {};
     const numDays = parseInt(days, 10);
 
     if (!targetUserId || isNaN(numDays) || numDays <= 0) {
@@ -1122,6 +1632,35 @@ app.post('/api/admin/grant-license', authenticateUser, requireAdmin, async (req,
     }
 
     try {
+        const resolvedPlan = (planType && planType !== 'PENDING_APPROVAL') ? planType : `VIP_${numDays}D`;
+        const isTrialGrant = resolvedPlan === 'TRIAL_24H';
+        const fpRow = memFingerprints.get(targetUserId) || {};
+        const { data: accRow } = await supabase
+            .from('accounts')
+            .select('phone')
+            .eq('user_id', targetUserId)
+            .maybeSingle();
+
+        // ป้องกันการกดอนุมัติทดลองฟรี 1 วันซ้ำบน IP / เครื่อง / เบอร์ Telegram เดิม
+        if (isTrialGrant && !forceOverride) {
+            const trialCheck = await checkTrialEligibility({
+                user_id: targetUserId,
+                ip_address: fpRow.ip_address || null,
+                device_id: fpRow.device_id || null,
+                browser_id: fpRow.browser_id || null,
+                tg_id: fpRow.tg_id || null,
+                tg_phone: (accRow && accRow.phone) || fpRow.tg_phone || null
+            });
+
+            if (!trialCheck.eligible) {
+                return res.status(409).json({
+                    success: false,
+                    duplicateTrial: true,
+                    error: `ตรวจพบประวัติทดลองฟรีซ้ำ (${trialCheck.matchedBy.join(', ')}) เคยใช้โดยบัญชี "${trialCheck.previousUser}"`
+                });
+            }
+        }
+
         const { data: existing, error: fetchErr } = await supabase
             .from('licenses')
             .select('*')
@@ -1139,7 +1678,6 @@ app.post('/api/admin/grant-license', authenticateUser, requireAdmin, async (req,
         }
 
         const newExpire = new Date(baseDate.getTime() + numDays * 24 * 60 * 60 * 1000);
-        const resolvedPlan = (planType && planType !== 'PENDING_APPROVAL') ? planType : `VIP_${numDays}D`;
 
         const { error: upsertErr } = await supabase
             .from('licenses')
@@ -1152,10 +1690,71 @@ app.post('/api/admin/grant-license', authenticateUser, requireAdmin, async (req,
 
         if (upsertErr) throw upsertErr;
 
+        if (isTrialGrant) {
+            await recordTrialClaim({
+                user_id: targetUserId,
+                username: fpRow.username || null,
+                ip_address: fpRow.ip_address || null,
+                device_id: fpRow.device_id || null,
+                browser_id: fpRow.browser_id || null,
+                tg_id: fpRow.tg_id || null,
+                tg_phone: (accRow && accRow.phone) || fpRow.tg_phone || null
+            });
+        }
+
         return res.json({
             success: true,
             message: `อนุมัติเพิ่ม ${numDays} วันเรียบร้อย (หมดอายุ: ${newExpire.toLocaleDateString('th-TH')} ${newExpire.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })})`
         });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/admin/block-ip', authenticateUser, requireAdmin, async (req, res) => {
+    const { ipAddress, targetUserId, username, reason } = req.body || {};
+    const targetIp = ipAddress || (targetUserId && memFingerprints.get(targetUserId)?.ip_address) || '';
+    if (!targetIp || targetIp === 'unknown') {
+        return res.status(400).json({ success: false, error: 'ไม่พบ IP Address ของสมาชิกนี้ (ผู้ใช้อาจยังไม่เคยล็อกอินหลังอัปเดต)' });
+    }
+
+    try {
+        await blockIpAddress(
+            targetIp,
+            reason || `จำกัด IP จากบัญชี ${username || targetUserId || targetIp}`,
+            (req.user.email || '').split('@')[0]
+        );
+
+        // หยุดคิวที่กำลังรันอยู่ของบัญชีที่ผูกกับ IP นี้
+        if (targetUserId) {
+            const q = userQueues.get(targetUserId);
+            if (q) {
+                q.isRunning = false;
+                q.loopHours = 0;
+                userQueues.delete(targetUserId);
+            }
+            await markQueueStoppedInDB(targetUserId, { loop_hours: 0 });
+        }
+
+        pushAdminNotification('🚫 จำกัด IP เครื่องเรียบร้อย', `IP: ${targetIp} (อ้างอิงผู้ใช้: ${username || '-'})`);
+        return res.json({
+            success: true,
+            message: `🚫 จำกัด IP ${targetIp} เรียบร้อยแล้ว (เครื่องนี้จะไม่สามารถสมัครรับทดลองฟรีหรือสั่งรันคิวได้)`
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/admin/unblock-ip', authenticateUser, requireAdmin, async (req, res) => {
+    const { ipAddress } = req.body || {};
+    if (!ipAddress) {
+        return res.status(400).json({ success: false, error: 'ไม่พบ IP Address ที่ต้องการปลดแบน' });
+    }
+    try {
+        await unblockIpAddress(ipAddress);
+        pushAdminNotification('✅ ปลดแบน IP เรียบร้อย', `IP: ${ipAddress}`);
+        return res.json({ success: true, message: `✅ ปลดล็อก IP ${ipAddress} เรียบร้อยแล้ว` });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
     }
@@ -1353,6 +1952,78 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
         const sessionString = client.session.save();
         const me = await client.getMe();
         const firstName = me.firstName || me.username || 'Telegram User';
+        const linkedTgId = me && me.id ? String(me.id) : null;
+        const fp = getClientFingerprint(req);
+        const uname = (req.user.email || '').split('@')[0];
+
+        await upsertUserFingerprint(userId, {
+            username: uname,
+            ip_address: fp.ip,
+            device_id: fp.deviceId,
+            browser_id: fp.browserId,
+            tg_id: linkedTgId,
+            tg_phone: phone
+        });
+
+        // ตรวจสอบกรณีบัญชีนี้อยู่ในโหมดทดลองฟรี 1 วัน ห้ามนำเบอร์/บัญชี Telegram ที่เคยทดลองฟรีแล้วมาวนใช้ซ้ำ
+        if (!req.isAdmin) {
+            const { data: userLic } = await supabase
+                .from('licenses')
+                .select('plan_type, is_active')
+                .eq('user_id', userId)
+                .maybeSingle();
+
+            if (userLic && userLic.plan_type === 'TRIAL_24H') {
+                const phoneDup = await checkTrialEligibility({
+                    tg_phone: phone,
+                    tg_id: linkedTgId
+                }, userId);
+
+                if (!phoneDup.eligible) {
+                    loginClients.delete(userId);
+                    await client.disconnect().catch(() => {});
+                    await supabase
+                        .from('licenses')
+                        .upsert({
+                            user_id: userId,
+                            is_active: false,
+                            plan_type: 'TRIAL_BLOCKED',
+                            expire_at: new Date().toISOString()
+                        }, { onConflict: 'user_id' });
+
+                    await recordTrialClaim({
+                        user_id: userId,
+                        username: uname,
+                        ip_address: fp.ip,
+                        device_id: fp.deviceId,
+                        browser_id: fp.browserId,
+                        tg_id: linkedTgId,
+                        tg_phone: phone
+                    });
+
+                    pushAdminNotification(
+                        '🚨 สกัดการวนเบอร์ Telegram ทดลองฟรีซ้ำ',
+                        `ผู้ใช้ "${uname}" พยายามผูกเบอร์ ${phone} ที่เคยใช้ทดลองฟรีแล้ว (เดิม: ${phoneDup.previousUser}) ระบบระงับสิทธิ์ทดลองอัตโนมัติ`
+                    );
+
+                    return res.status(403).json({
+                        success: false,
+                        error: `บัญชีหรือเบอร์ Telegram (${phone}) นี้เคยใช้สิทธิ์ทดลองฟรีกับบัญชีอื่นไปแล้ว ระบบได้ระงับสิทธิ์ทดลองซ้ำอัตโนมัติ กรุณาสมัครแพ็กเกจ VIP กับ @huimin168 ครับ`
+                    });
+                }
+
+                // ผูกเบอร์ & Telegram ID เข้าบันทึกสิทธิ์ทดลอง เพื่อป้องกันนำเบอร์นี้ไปวนใช้บัญชีอื่นในอนาคต
+                await recordTrialClaim({
+                    user_id: userId,
+                    username: uname,
+                    ip_address: fp.ip,
+                    device_id: fp.deviceId,
+                    browser_id: fp.browserId,
+                    tg_id: linkedTgId,
+                    tg_phone: phone
+                });
+            }
+        }
 
         const { error: dbErr } = await supabase
             .from('accounts')
@@ -2490,6 +3161,16 @@ async function autoResumeSavedQueues() {
 app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) => {
     const userId = req.user.id;
     const runUname = (req.user.email || '').split('@')[0];
+    const runFp = getClientFingerprint(req);
+    if (!req.isAdmin) {
+        const ipBan = isIpBlocked(runFp.ip);
+        if (ipBan) {
+            return res.status(403).json({
+                success: false,
+                message: `เครือข่าย (IP: ${runFp.ip}) ถูกจำกัดสิทธิ์การใช้งาน กรุณาติดต่อผู้ดูแล @huimin168`
+            });
+        }
+    }
     const {
         forceRestart,
         loopHours: reqLoopHours,
@@ -2775,6 +3456,7 @@ app.get('/', (req, res) => {
 
 app.listen(PORT, () => {
     console.log(`🚀 TeleAuto Multi-Tenant Server กำลังทำงานที่พอร์ต ${PORT}`);
+    loadSecurityTablesOnStartup().catch(console.error);
     // รอ 5 วินาทีหลังเซิร์ฟเวอร์เปิด แล้วกู้คืนคิวที่เปิดค้างไว้จาก Supabase อัตโนมัติ
     setTimeout(() => {
         autoResumeSavedQueues().catch(console.error);
