@@ -953,36 +953,161 @@ app.get('/api/admin/notifications', authenticateUser, requireAdmin, (req, res) =
     return res.json({ success: true, notifications: adminNotifications });
 });
 
+async function buildAdminDashboardData() {
+    const { data: usersData, error: usersErr } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+    if (usersErr) throw usersErr;
+
+    const { data: licenses } = await supabase.from('licenses').select('*');
+    const { data: accounts } = await supabase.from('accounts').select('user_id, phone, first_name');
+
+    const licenseMap = new Map((licenses || []).map(l => [l.user_id, l]));
+    const accountMap = new Map((accounts || []).map(a => [a.user_id, a]));
+    const nowMs = Date.now();
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+
+    let activeVip = 0;
+    let pendingApproval = 0;
+    let expiringSoon = 0;
+    let expiredOrRevoked = 0;
+    let linkedTelegram = 0;
+
+    const userById = new Map();
+    const combined = (usersData.users || [])
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .map(u => {
+            const lic = licenseMap.get(u.id);
+            const acc = accountMap.get(u.id);
+            const q = userQueues.get(u.id);
+            const isQueueRunning = Boolean(q && q.isRunning);
+            const username = (u.email || '').split('@')[0];
+            userById.set(u.id, username);
+
+            const expDate = lic && lic.expire_at ? new Date(lic.expire_at) : null;
+            const expMs = expDate && !isNaN(expDate.getTime()) ? expDate.getTime() : 0;
+            const isActiveVip = Boolean(lic && lic.is_active === true && lic.plan_type !== 'PENDING_APPROVAL' && expMs > nowMs);
+            const isPending = Boolean(!lic || lic.plan_type === 'PENDING_APPROVAL');
+            const isExpiring = isActiveVip && (expMs - nowMs) <= threeDaysMs;
+
+            if (isActiveVip) {
+                activeVip++;
+                if (isExpiring) expiringSoon++;
+            } else if (isPending) {
+                pendingApproval++;
+            } else {
+                expiredOrRevoked++;
+            }
+
+            if (acc && acc.phone) linkedTelegram++;
+
+            return {
+                id: u.id,
+                username,
+                email: u.email,
+                created_at: u.created_at,
+                is_active: lic ? Boolean(lic.is_active) : false,
+                plan_type: lic ? lic.plan_type : null,
+                expire_at: lic ? lic.expire_at : null,
+                is_valid_vip: isActiveVip,
+                is_pending: isPending,
+                is_expiring_soon: isExpiring,
+                tg_phone: acc ? acc.phone : null,
+                tg_name: acc ? acc.first_name : null,
+                auth_provider: (u.user_metadata && u.user_metadata.auth_provider) || 'password',
+                tg_username: (u.user_metadata && u.user_metadata.tg_username) || null,
+                is_queue_running: isQueueRunning,
+                queue_sent: isQueueRunning ? (q.sent || 0) : 0,
+                queue_failed: isQueueRunning ? (q.failed || 0) : 0,
+                queue_total: isQueueRunning ? (q.total || 0) : 0,
+                queue_remaining: isQueueRunning && Array.isArray(q.targets) ? q.targets.length : 0,
+                queue_current_group: isQueueRunning ? (q.currentGroup || '-') : null
+            };
+        });
+
+    const liveQueues = [];
+    let waitingLoopCount = 0;
+    for (const [uid, q] of userQueues.entries()) {
+        if (!q || !q.isRunning) continue;
+        if (q.isWaitingNextLoop) waitingLoopCount++;
+        const stealth = q.stealth || getUserStealthConfig(uid);
+        liveQueues.push({
+            userId: uid,
+            username: q.username || userById.get(uid) || 'member',
+            sent: q.sent || 0,
+            failed: q.failed || 0,
+            remaining: Array.isArray(q.targets) ? q.targets.length : 0,
+            total: q.total || 0,
+            currentGroup: q.currentGroup || '-',
+            nextDelay: q.nextDelay || 0,
+            loopHours: q.loopHours || 0,
+            rotateCount: q.rotateCount || 1,
+            humanMode: stealth.humanMode || 'stealth',
+            cycleCount: q.cycleCount || 1,
+            isWaitingNextLoop: Boolean(q.isWaitingNextLoop),
+            isOnBreak: Boolean(q.isOnBreak),
+            autoResumed: Boolean(q.autoResumed)
+        });
+    }
+
+    liveQueues.sort((a, b) => Number(a.isWaitingNextLoop) - Number(b.isWaitingNextLoop));
+
+    return {
+        summary: {
+            totalUsers: combined.length,
+            activeVip,
+            pendingApproval,
+            expiringSoon,
+            expiredOrRevoked,
+            linkedTelegram,
+            runningQueuesCount: liveQueues.length,
+            sendingNowCount: liveQueues.length - waitingLoopCount,
+            waitingLoopCount,
+            persistentReady: persistentQueueTableReady,
+            uptimeSeconds: Math.floor(process.uptime())
+        },
+        liveQueues,
+        users: combined,
+        notifications: adminNotifications.slice(0, 30)
+    };
+}
+
+app.get('/api/admin/overview', authenticateUser, requireAdmin, async (req, res) => {
+    try {
+        const data = await buildAdminDashboardData();
+        return res.json({ success: true, ...data });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 app.get('/api/admin/users', authenticateUser, requireAdmin, async (req, res) => {
     try {
-        const { data: usersData, error: usersErr } = await supabase.auth.admin.listUsers({ perPage: 1000 });
-        if (usersErr) throw usersErr;
+        const data = await buildAdminDashboardData();
+        return res.json({ success: true, users: data.users, summary: data.summary });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
 
-        const { data: licenses } = await supabase.from('licenses').select('*');
-        const { data: accounts } = await supabase.from('accounts').select('user_id, phone, first_name');
-
-        const licenseMap = new Map((licenses || []).map(l => [l.user_id, l]));
-        const accountMap = new Map((accounts || []).map(a => [a.user_id, a]));
-
-        const combined = (usersData.users || [])
-            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-            .map(u => {
-                const lic = licenseMap.get(u.id);
-                const acc = accountMap.get(u.id);
-                return {
-                    id: u.id,
-                    username: (u.email || '').split('@')[0],
-                    email: u.email,
-                    created_at: u.created_at,
-                    is_active: lic ? Boolean(lic.is_active) : false,
-                    plan_type: lic ? lic.plan_type : null,
-                    expire_at: lic ? lic.expire_at : null,
-                    tg_phone: acc ? acc.phone : null,
-                    tg_name: acc ? acc.first_name : null
-                };
-            });
-
-        return res.json({ success: true, users: combined });
+app.post('/api/admin/stop-queue', authenticateUser, requireAdmin, async (req, res) => {
+    const { targetUserId, username } = req.body || {};
+    if (!targetUserId) {
+        return res.status(400).json({ success: false, error: 'ไม่พบรหัสผู้ใช้ที่ต้องการหยุดคิว' });
+    }
+    try {
+        const queue = userQueues.get(targetUserId);
+        if (queue) {
+            queue.isRunning = false;
+            queue.isWaitingNextLoop = false;
+            queue.nextRunAt = null;
+            queue.nextDelay = 0;
+            queue.currentGroup = '- ถูกสั่งหยุดคิวโดยผู้ดูแลระบบ -';
+        }
+        await markQueueStoppedInDB(targetUserId);
+        pushAdminNotification('แอดมินสั่งหยุดคิวสด', `สั่งหยุดคิวของผู้ใช้ "${username || targetUserId}" เรียบร้อยแล้ว`);
+        return res.json({
+            success: true,
+            message: `สั่งหยุดคิวของผู้ใช้ "${username || targetUserId}" เรียบร้อยแล้ว`
+        });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
     }
@@ -2545,6 +2670,90 @@ app.post('/api/stop', authenticateUser, async (req, res) => {
     });
 });
 
+// ================= PUBLIC LIVE TICKER API (ANONYMIZED) =================
+
+let publicTickerCache = { ts: 0, payload: null };
+
+app.get('/api/public/live-ticker', async (req, res) => {
+    const now = Date.now();
+    if (publicTickerCache.payload && (now - publicTickerCache.ts) < 15000) {
+        return res.json(publicTickerCache.payload);
+    }
+
+    try {
+        // นับยอดส่งสำเร็จภายใน 24 ชั่วโมงล่าสุด (ไม่เปิดเผยตัวตนผู้ใช้)
+        const since24h = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+        const systemNames = [
+            'SMART COFFEE BREAK',
+            'AUTO-LOOP (SMART JITTER)',
+            'AUTO-RESUME (กันคิวหลุด)',
+            'QUIET HOURS (พักช่วงดึก)'
+        ];
+
+        const [logs24Res, recentRes, groupsCountRes] = await Promise.all([
+            supabase
+                .from('execution_logs')
+                .select('group_name', { count: 'exact', head: true })
+                .eq('status', 'success')
+                .gte('created_at', since24h)
+                .not('group_name', 'in', `(${systemNames.map(s => `"${s}"`).join(',')})`),
+            supabase
+                .from('execution_logs')
+                .select('group_name, created_at')
+                .eq('status', 'success')
+                .not('group_name', 'in', `(${systemNames.map(s => `"${s}"`).join(',')})`)
+                .order('created_at', { ascending: false })
+                .limit(12),
+            supabase
+                .from('groups')
+                .select('id', { count: 'exact', head: true })
+        ]);
+
+        let activeQueues = 0;
+        for (const [, q] of userQueues.entries()) {
+            if (q && q.isRunning) activeQueues++;
+        }
+
+        const seenNames = new Set();
+        const recentDeliveries = [];
+        for (const row of (recentRes.data || [])) {
+            const name = String(row.group_name || '').trim();
+            if (!name || seenNames.has(name)) continue;
+            seenNames.add(name);
+            recentDeliveries.push({
+                group: name.length > 32 ? name.slice(0, 31) + '…' : name,
+                time: new Date(row.created_at).toLocaleTimeString('th-TH', {
+                    timeZone: 'Asia/Bangkok',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                })
+            });
+            if (recentDeliveries.length >= 8) break;
+        }
+
+        const payload = {
+            success: true,
+            sent24h: logs24Res.count || 0,
+            totalGroups: groupsCountRes.count || 0,
+            activeQueues,
+            recentDeliveries,
+            updatedAt: new Date().toISOString()
+        };
+
+        publicTickerCache = { ts: now, payload };
+        return res.json(payload);
+    } catch (err) {
+        return res.json({
+            success: true,
+            sent24h: 0,
+            totalGroups: 0,
+            activeQueues: 0,
+            recentDeliveries: [],
+            updatedAt: new Date().toISOString()
+        });
+    }
+});
+
 app.get('/ping', (req, res) => {
     res.status(200).send('OK');
 });
@@ -2562,6 +2771,7 @@ app.get('/favicon.ico', (req, res) => {
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'index.html'));
 });
+
 
 app.listen(PORT, () => {
     console.log(`🚀 TeleAuto Multi-Tenant Server กำลังทำงานที่พอร์ต ${PORT}`);
