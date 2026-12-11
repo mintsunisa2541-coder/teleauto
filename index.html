@@ -1810,16 +1810,19 @@
             </div>
         </header>
 
-        <!-- กล่องแจ้งเตือนรออนุมัติสิทธิ์จากแอดมิน -->
+        <!-- กล่องแจ้งเตือนรออนุมัติสิทธิ์ / รับทดลองฟรี 1 วัน (ป้องกันทดลองซ้ำด้วย IP & รหัสเครื่อง) -->
         <div id="pendingApprovalBox" class="pending-approval-box">
-            <div class="pending-title">🔒 บัญชีของคุณยังไม่ได้รับการอนุมัติแพ็กเกจ (รออนุมัติสิทธิ์ใช้งาน)</div>
-            <div class="pending-desc">
-                หลังสมัครสมาชิก กรุณาแจ้งชื่อผู้ใช้ <strong translate="no" id="pendingUsernameText" style="background: rgba(244,63,94,0.18); padding: 2px 8px; border-radius: 6px;">-</strong> ให้ผู้ดูแลระบบทราบ เพื่อกดอนุมัติ <strong>แพ็กเกจทดลองใช้ฟรี 1 วัน (24 ชม.)</strong> ก่อนจึงจะสามารถเชื่อมต่อบัญชี ดึงกลุ่ม และสั่งยิงโพสต์ได้ครับ
+            <div id="pendingBoxTitle" class="pending-title">🔒 บัญชีของคุณยังไม่ได้เปิดสิทธิ์ใช้งานแพ็กเกจ</div>
+            <div id="pendingBoxDesc" class="pending-desc">
+                ชื่อผู้ใช้ของคุณคือ <strong translate="no" id="pendingUsernameText" style="background: rgba(244,63,94,0.18); padding: 2px 8px; border-radius: 6px;">-</strong> • สมาชิกใหม่สามารถกดรับสิทธิ์ <strong>ทดลองใช้ฟรี 1 วัน (24 ชม.)</strong> ได้ 1 ครั้งต่อ 1 เครื่อง / 1 IP / 1 เบอร์ Telegram หรือทักผู้ดูแล @huimin168 เพื่อสมัครแพ็กเกจ VIP ครับ
             </div>
+            <div id="trialBlockedAlert" style="display: none; background: rgba(225, 29, 72, 0.14); border: 1px solid rgba(225, 29, 72, 0.45); color: #e11d48; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 700; margin-bottom: 12px; line-height: 1.5;"></div>
             <div class="pending-actions">
+                <button type="button" id="btnClaimFreeTrial" onclick="claimFreeTrial()" style="display: none; background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; border: none; padding: 9px 16px; border-radius: 12px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 6px 16px rgba(16, 185, 129, 0.35);">🎁 กดรับสิทธิ์ทดลองฟรี 1 วันทันที (จำกัด 1 สิทธิ์/เครื่อง)</button>
                 <button type="button" class="btn-copy-user" onclick="copyPendingUsername()">📋 คัดลอกชื่อผู้ใช้ของฉัน</button>
-                <button type="button" onclick="openSellerTelegram('ขออนุมัติแพ็กเกจทดลองใช้ฟรี 1 วัน (24 ชม.)')" class="btn-contact-admin-urgent">💬 ทักแชทผู้ดูแล @huimin168 เพื่อขออนุมัติฟรี 1 วัน</button>
-                <button type="button" class="btn-copy-user" style="color: #10b981; border-color: #10b981;" onclick="loadUserLicense()">🔄 เช็กสถานะอนุมัติอีกครั้ง</button>
+                <button type="button" onclick="switchPage('pricing')" class="btn-copy-user" style="color: #9333ea; border-color: #c084fc;">💎 ดูแพ็กเกจ VIP</button>
+                <button type="button" onclick="openSellerTelegram('ขออนุมัติแพ็กเกจ / สมัคร VIP')" class="btn-contact-admin-urgent">💬 ติดต่อผู้ดูแล @huimin168</button>
+                <button type="button" class="btn-copy-user" style="color: #10b981; border-color: #10b981;" onclick="loadUserLicense()">🔄 เช็กสถานะอีกครั้ง</button>
             </div>
         </div>
 
@@ -2422,8 +2425,12 @@
                 sessionStorage.removeItem('teleauto_manual_logout');
                 const res = await fetch(`${BACKEND_URL}/api/auth/telegram-miniapp`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ initData: tg.initData })
+                    headers: { 'Content-Type': 'application/json', ...getFingerprintHeaders() },
+                    body: JSON.stringify({
+                        initData: tg.initData,
+                        deviceId: getClientDeviceId(),
+                        browserId: getClientBrowserId()
+                    })
                 });
                 const result = await res.json();
                 if (!result.success || !result.token_hash) {
@@ -3000,9 +3007,18 @@
 
                     const headers = {
                         'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${data.session.access_token}`
+                        'Authorization': `Bearer ${data.session.access_token}`,
+                        ...getFingerprintHeaders()
                     };
-                    await fetch(`${BACKEND_URL}/api/auth/register-pending`, { method: 'POST', headers });
+                    await fetch(`${BACKEND_URL}/api/auth/register-pending`, {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify({
+                            isNewRegistration: true,
+                            deviceId: getClientDeviceId(),
+                            browserId: getClientBrowserId()
+                        })
+                    });
 
                     alert(`สมัครสมาชิกชื่อ "${rawUsername}" เรียบร้อยแล้ว!\n\n🔒 บัญชีของคุณอยู่ในสถานะ "รออนุมัติจากแอดมิน" กรุณาทักแชทผู้ดูแล @huimin168 เพื่อขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.) ก่อนจึงจะเริ่มใช้งานได้ครับ`);
                 }
@@ -3076,6 +3092,118 @@
             navigator.clipboard.writeText(uname).then(() => alert(`คัดลอกชื่อผู้ใช้ "${uname}" เรียบร้อยแล้ว! ส่งให้ผู้ดูแล @huimin168 เพื่อเปิดสิทธิ์ฟรี 1 วัน (24 ชม.) ได้เลยครับ`)).catch(() => alert(`ชื่อผู้ใช้ของคุณคือ: ${uname}`));
         }
 
+        // ================= DEVICE FINGERPRINT & ANTI-REPEAT-TRIAL =================
+        let cachedHardwareFp = null;
+
+        function hashStringFNV(str) {
+            let h1 = 0xdeadbeef ^ str.length;
+            let h2 = 0x41c6ce57 ^ str.length;
+            for (let i = 0; i < str.length; i++) {
+                const ch = str.charCodeAt(i);
+                h1 = Math.imul(h1 ^ ch, 2654435761);
+                h2 = Math.imul(h2 ^ ch, 1597334677);
+            }
+            h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+            h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+            return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+        }
+
+        function getClientDeviceId() {
+            if (cachedHardwareFp) return cachedHardwareFp;
+            try {
+                let canvasSig = '';
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 220;
+                    canvas.height = 40;
+                    const ctx = canvas.getContext('2d');
+                    if (ctx) {
+                        ctx.textBaseline = 'top';
+                        ctx.font = '14px Arial, sans-serif';
+                        ctx.fillStyle = '#9333ea';
+                        ctx.fillRect(4, 4, 40, 20);
+                        ctx.fillStyle = '#10b981';
+                        ctx.fillText('TeleAutoPRO_FP_v1', 8, 10);
+                        canvasSig = canvas.toDataURL().slice(-64);
+                    }
+                } catch (e) {}
+
+                const parts = [
+                    navigator.platform || '',
+                    navigator.language || '',
+                    navigator.hardwareConcurrency || '',
+                    navigator.deviceMemory || '',
+                    screen.width + 'x' + screen.height + 'x' + (screen.colorDepth || ''),
+                    Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+                    navigator.maxTouchPoints || 0,
+                    canvasSig
+                ].join('|');
+
+                cachedHardwareFp = 'hw_' + hashStringFNV(parts);
+            } catch (e) {
+                cachedHardwareFp = 'hw_fallback_0000';
+            }
+            return cachedHardwareFp;
+        }
+
+        function getClientBrowserId() {
+            const key = 'teleauto_browser_uid';
+            try {
+                let id = localStorage.getItem(key);
+                if (!id || id.length < 10) {
+                    const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+                    id = 'br_' + rand;
+                    localStorage.setItem(key, id);
+                }
+                return id;
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function getFingerprintHeaders() {
+            return {
+                'X-Device-Id': getClientDeviceId(),
+                'X-Browser-Id': getClientBrowserId()
+            };
+        }
+
+        async function claimFreeTrial() {
+            const btn = document.getElementById('btnClaimFreeTrial');
+            if (!confirm('ยืนยันรับสิทธิ์ทดลองใช้งานฟรี 1 วัน (24 ชม.) ใช่หรือไม่?
+
+* จำกัด 1 สิทธิ์ต่อ 1 เครื่อง / 1 IP / 1 เบอร์ Telegram เท่านั้น')) return;
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = '⏳ กำลังตรวจสอบสิทธิ์เครื่องและ IP...';
+            }
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/trial/claim`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        deviceId: getClientDeviceId(),
+                        browserId: getClientBrowserId()
+                    })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'ไม่สามารถรับสิทธิ์ทดลองฟรีได้');
+                tgHaptic('medium');
+                showToastNotification(result.message);
+                alert(result.message);
+                await loadUserLicense();
+            } catch (e) {
+                alert('⚠️ ' + (e.message || 'ไม่สามารถรับสิทธิ์ทดลองฟรีได้'));
+                await loadUserLicense();
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = '🎁 กดรับสิทธิ์ทดลองฟรี 1 วันทันที (จำกัด 1 สิทธิ์/เครื่อง)';
+                }
+            }
+        }
+
         async function getAuthHeader() {
             const { data: { session }, error } = await supabaseClient.auth.getSession();
             if (error || !session || !session.access_token) {
@@ -3083,7 +3211,11 @@
                 await handleLogout();
                 throw new Error('No active session');
             }
-            return { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` };
+            return {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${session.access_token}`,
+                ...getFingerprintHeaders()
+            };
         }
 
         async function loadUserLicense() {
@@ -3091,6 +3223,10 @@
             const vipBadge = document.getElementById('userVipBadge');
             const adminNav = document.getElementById('nav-admin');
             const pendingBox = document.getElementById('pendingApprovalBox');
+            const claimBtn = document.getElementById('btnClaimFreeTrial');
+            const blockedAlert = document.getElementById('trialBlockedAlert');
+            const titleEl = document.getElementById('pendingBoxTitle');
+
             try {
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/license/status`, { headers });
@@ -3100,15 +3236,44 @@
                     hasActiveLicense = true;
                     pendingBox.style.display = 'none';
                     const exp = new Date(result.expireDate);
-                    vipBadge.innerText = `สมาชิก VIP (หมดอายุ: ${exp.getDate()}/${exp.getMonth()+1}/${exp.getFullYear()+543} ${exp.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})})`;
+                    const planTag = result.plan === 'TRIAL_24H' ? 'ทดลองฟรี 24 ชม.' : 'สมาชิก VIP';
+                    vipBadge.innerText = `${planTag} (หมดอายุ: ${exp.getDate()}/${exp.getMonth()+1}/${exp.getFullYear()+543} ${exp.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})})`;
                 } else {
                     hasActiveLicense = false;
                     pendingBox.style.display = 'block';
-                    vipBadge.innerText = 'รออนุมัติสิทธิ์ (ติดต่อ @huimin168)';
+
+                    if (claimBtn) {
+                        claimBtn.style.display = result.trialEligible ? 'inline-block' : 'none';
+                    }
+
+                    if (result.ipBlocked) {
+                        if (titleEl) titleEl.innerText = '🚫 เครือข่าย (IP) นี้ถูกจำกัดสิทธิ์การใช้งาน';
+                        if (blockedAlert) {
+                            blockedAlert.style.display = 'block';
+                            blockedAlert.innerText = '🚫 ' + (result.trialBlockedReason || 'IP นี้ถูกจำกัดสิทธิ์ กรุณาติดต่อผู้ดูแล @huimin168');
+                        }
+                        vipBadge.innerText = 'IP ถูกจำกัดสิทธิ์';
+                    } else if (!result.trialEligible && result.trialBlockedReason) {
+                        if (titleEl) titleEl.innerText = '⚠️ ไม่สามารถใช้สิทธิ์ทดลองฟรีซ้ำได้ (จำกัด 1 สิทธิ์/เครื่อง/IP)';
+                        if (blockedAlert) {
+                            blockedAlert.style.display = 'block';
+                            blockedAlert.innerText = '🛡️ ' + result.trialBlockedReason;
+                        }
+                        vipBadge.innerText = 'หมดสิทธิ์ทดลอง (สมัคร VIP @huimin168)';
+                    } else if (result.trialEligible) {
+                        if (titleEl) titleEl.innerText = '🎁 คุณมีสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.) ทันที!';
+                        if (blockedAlert) blockedAlert.style.display = 'none';
+                        vipBadge.innerText = 'พร้อมรับทดลองฟรี 1 วัน';
+                    } else {
+                        if (titleEl) titleEl.innerText = '🔒 บัญชีของคุณยังไม่ได้เปิดสิทธิ์ใช้งานแพ็กเกจ';
+                        if (blockedAlert) blockedAlert.style.display = 'none';
+                        vipBadge.innerText = 'รออนุมัติสิทธิ์ (ติดต่อ @huimin168)';
+                    }
                 }
             } catch (e) {
                 hasActiveLicense = false;
                 pendingBox.style.display = 'block';
+                if (claimBtn) claimBtn.style.display = 'none';
                 vipBadge.innerText = 'รออนุมัติสิทธิ์ (ติดต่อ @huimin168)';
             }
         }
@@ -3260,11 +3425,22 @@
                 const expText = expDate ? `${expDate.getDate()}/${expDate.getMonth()+1}/${expDate.getFullYear()+543} ${expDate.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})}` : '-';
                 const tgInfo = u.tg_phone ? `${u.tg_name || ''} (${u.tg_phone})` : '<span style="color:var(--text-muted);">ยังไม่ผูกเบอร์</span>';
                 const liveTag = u.is_queue_running ? `<div style="font-size: 10.5px; color: #10b981; font-weight: 700; margin-top: 2px;">⚡ กำลังยิงสด (${u.queue_sent}/${u.queue_total})</div>` : '';
+                const ipTag = u.last_ip
+                    ? `<div style="font-size: 10.5px; color: ${u.is_ip_banned ? '#ef4444' : 'var(--text-muted)'}; margin-top: 2px;">🌐 IP: ${u.last_ip}${u.ip_shared_count > 1 ? ` (ซ้ำ ${u.ip_shared_count} บัญชี)` : ''}${u.is_ip_banned ? ' • 🚫 แบนแล้ว' : ''}</div>`
+                    : '';
+                const dupTag = u.has_trial_duplicate
+                    ? `<div style="font-size: 10.5px; color: #e11d48; font-weight: 700; margin-top: 2px;">⚠️ เคยทดลองแล้ว: ${u.trial_duplicate_note}</div>`
+                    : '';
                 const statusBadge = isValid
                     ? (u.is_expiring_soon ? `<span class="status-badge-ok" style="background: rgba(245,158,11,0.18); color: #d97706;">⏳ ใกล้หมด • ${u.plan_type || 'VIP'}</span>` : `<span class="status-badge-ok">${u.plan_type || 'VIP ใช้งานได้'}</span>`)
-                    : `<span class="status-badge-err">${u.is_pending ? '🔔 รออนุมัติ' : 'หมดอายุ / ระงับ'}</span>`;
+                    : `<span class="status-badge-err">${u.is_pending ? '🔔 รออนุมัติ' : (u.plan_type === 'TRIAL_BLOCKED' ? '🚨 ระงับทดลองซ้ำ' : 'หมดอายุ / ระงับ')}</span>`;
+                const ipActionBtn = u.last_ip
+                    ? (u.is_ip_banned
+                        ? `<button class="btn-grant" style="background: #dcfce7; color: #15803d;" onclick="adminToggleIpBan('${u.last_ip}', '${u.id}', '${u.username}', false)">✅ ปลด IP</button>`
+                        : `<button class="btn-grant" style="background: #1e293b; color: #fda4af;" onclick="adminToggleIpBan('${u.last_ip}', '${u.id}', '${u.username}', true)">🚫 แบน IP</button>`)
+                    : '';
                 return `<tr>
-                    <td translate="no" style="font-weight: 700;">${u.username}${liveTag}</td>
+                    <td translate="no" style="font-weight: 700;">${u.username}${liveTag}${ipTag}${dupTag}</td>
                     <td translate="no" style="font-size: 12px;">${tgInfo}</td>
                     <td>${statusBadge}</td>
                     <td style="font-size: 12px; color: var(--text-muted); white-space: nowrap;">${isValid ? expText : '-'}</td>
@@ -3274,6 +3450,7 @@
                         <button class="btn-grant" style="background: #dcfce7; color: #15803d;" onclick="adminGrantDays('${u.id}', '${u.username}', 30, 'PRO_30D')">+30 วัน</button>
                         <button class="btn-grant" style="background: #fef3c7; color: #b45309;" onclick="adminGrantDays('${u.id}', '${u.username}', 90, 'VIP_90D')">+90 วัน</button>
                         <button class="btn-grant" style="background: #fce7f3; color: #be185d;" onclick="adminGrantCustomDays('${u.id}', '${u.username}')">+กำหนดเอง</button>
+                        ${ipActionBtn}
                         <button class="btn-grant" style="background: #fee2e2; color: #b91c1c;" onclick="adminRevokeUser('${u.id}', '${u.username}')">ระงับ</button>
                         <button class="btn-grant" style="background: #e2e8f0; color: #1e293b;" onclick="adminResetPassword('${u.id}', '${u.username}')">🔑 รหัส</button>
                         <button class="btn-grant btn-delete-user" onclick="adminDeleteUser('${u.id}', '${u.username}')">🗑️ ลบ</button>
@@ -3294,19 +3471,53 @@
                 return (u.username || '').toLowerCase().includes(kw)
                     || (u.tg_phone || '').toLowerCase().includes(kw)
                     || (u.tg_name || '').toLowerCase().includes(kw)
-                    || (u.tg_username || '').toLowerCase().includes(kw);
+                    || (u.tg_username || '').toLowerCase().includes(kw)
+                    || (u.last_ip || '').toLowerCase().includes(kw);
             }));
         }
 
-        async function adminGrantDays(targetUserId, username, days, planType) {
-            if (!confirm(`ยืนยันอนุมัติเพิ่ม ${days} วัน ให้กับผู้ใช้ "${username}" ใช่หรือไม่?`)) return;
+        async function adminGrantDays(targetUserId, username, days, planType, forceOverride = false) {
+            if (!forceOverride && !confirm(`ยืนยันอนุมัติเพิ่ม ${days} วัน ให้กับผู้ใช้ "${username}" ใช่หรือไม่?`)) return;
             try {
                 const headers = await getAuthHeader();
-                const res = await fetch(`${BACKEND_URL}/api/admin/grant-license`, { method: 'POST', headers, body: JSON.stringify({ targetUserId, days, planType }) });
+                const res = await fetch(`${BACKEND_URL}/api/admin/grant-license`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ targetUserId, days, planType, forceOverride })
+                });
                 const result = await res.json();
-                if (!result.success) throw new Error(result.error);
+                if (!result.success) {
+                    if (result.duplicateTrial && !forceOverride) {
+                        const forceOk = confirm(`⚠️ ${result.error}\n\nต้องการ "บังคับอนุมัติ" ทดลองฟรี 1 วันให้บัญชีนี้ต่อหรือไม่? (กด Cancel เพื่อปฏิเสธ)`);
+                        if (forceOk) {
+                            await adminGrantDays(targetUserId, username, days, planType, true);
+                        }
+                        return;
+                    }
+                    throw new Error(result.error);
+                }
                 showToastNotification(`✅ ${result.message}`);
                 await Promise.all([loadAdminUsers(true), loadUserLicense()]);
+            } catch (e) { alert('เกิดข้อผิดพลาด: ' + e.message); }
+        }
+
+        async function adminToggleIpBan(ipAddress, targetUserId, username, shouldBan) {
+            const msg = shouldBan
+                ? `ยืนยัน "จำกัด/แบน IP ${ipAddress}" ของผู้ใช้ "${username}" ใช่หรือไม่?\n(เครื่อง/เครือข่ายนี้จะไม่สามารถรับทดลองฟรีหรือสั่งรันบอทได้อีก)`
+                : `ยืนยัน "ปลดแบน IP ${ipAddress}" ใช่หรือไม่?`;
+            if (!confirm(msg)) return;
+            try {
+                const headers = await getAuthHeader();
+                const url = shouldBan ? `${BACKEND_URL}/api/admin/block-ip` : `${BACKEND_URL}/api/admin/unblock-ip`;
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ ipAddress, targetUserId, username })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+                showToastNotification(result.message);
+                await loadAdminUsers(true);
             } catch (e) { alert('เกิดข้อผิดพลาด: ' + e.message); }
         }
 
