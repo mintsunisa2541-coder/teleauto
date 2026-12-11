@@ -3170,9 +3170,7 @@
 
         async function claimFreeTrial() {
             const btn = document.getElementById('btnClaimFreeTrial');
-            if (!confirm('ยืนยันรับสิทธิ์ทดลองใช้งานฟรี 1 วัน (24 ชม.) ใช่หรือไม่?
-
-* จำกัด 1 สิทธิ์ต่อ 1 เครื่อง / 1 IP / 1 เบอร์ Telegram เท่านั้น')) return;
+            if (!confirm('ยืนยันรับสิทธิ์ทดลองใช้งานฟรี 1 วัน (24 ชม.) ใช่หรือไม่?\n\n* จำกัด 1 สิทธิ์ต่อ 1 เครื่อง / 1 IP / 1 เบอร์ Telegram เท่านั้น')) return;
             if (btn) {
                 btn.disabled = true;
                 btn.innerText = '⏳ กำลังตรวจสอบสิทธิ์เครื่องและ IP...';
