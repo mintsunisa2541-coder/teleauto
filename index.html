@@ -1285,6 +1285,37 @@
             resize: vertical;
             margin: 8px 0 10px;
         }
+
+        .account-item.is-active-tg {
+            border: 1.5px solid rgba(16, 185, 129, 0.5);
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, var(--surface-sub) 100%);
+        }
+        .account-item.is-saved-tg {
+            border-style: dashed;
+            border-color: rgba(168, 85, 247, 0.42);
+        }
+        .btn-switch-acc {
+            background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%);
+            color: #ffffff;
+            border: none;
+            padding: 7px 13px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(147, 51, 234, 0.28);
+        }
+        .acc-groups-pill {
+            display: inline-block;
+            margin-top: 5px;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: var(--primary-light);
+            color: var(--primary);
+        }
+
         .starter-bulk-textarea:focus {
             border-color: var(--primary);
         }
@@ -3785,27 +3816,139 @@
             if (!currentUser) return;
             const list = document.getElementById('accountsList');
             const countBadge = document.getElementById('sidebarAccountCount');
-            const { data: accounts } = await supabaseClient
-                .from('accounts')
-                .select('*')
-                .eq('user_id', currentUser.id)
-                .eq('is_active', true)
-                .order('updated_at', { ascending: false })
-                .limit(1);
 
-            const activeList = accounts || [];
-            linkedAccountsCount = activeList.length;
-            if (activeList.length === 0) {
-                const tg = getTgWebApp();
-                const miniAppBtnHtml = (tg && typeof tg.requestContact === 'function')
-                    ? `<div style="margin-top: 12px;"><button type="button" onclick="openTelegramModal(); autoConnectFromTelegramApp();" class="btn-primary" style="background: linear-gradient(135deg, #2481cc 0%, #0ea5e9 100%);">📱 ดึงเบอร์จาก Telegram เชื่อมต่อทันที (1 คลิก)</button></div>`
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/telegram/accounts`, { headers });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'โหลดรายชื่อบัญชีไม่สำเร็จ');
+
+                const accounts = result.accounts || [];
+                const activeAcc = accounts.find(a => a.is_active_now);
+                linkedAccountsCount = activeAcc ? 1 : 0;
+
+                if (accounts.length === 0) {
+                    const tg = getTgWebApp();
+                    const miniAppBtnHtml = (tg && typeof tg.requestContact === 'function')
+                        ? `<div style="margin-top: 12px;"><button type="button" onclick="openTelegramModal(); autoConnectFromTelegramApp();" class="btn-primary" style="background: linear-gradient(135deg, #2481cc 0%, #0ea5e9 100%);">📱 ดึงเบอร์จาก Telegram เชื่อมต่อทันที (1 คลิก)</button></div>`
+                        : '';
+                    list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีบัญชี Telegram ที่เชื่อมต่อ กรุณากดปุ่มเพื่อผูกบัญชี${miniAppBtnHtml}</div>`;
+                    countBadge.innerText = '0';
+                    return;
+                }
+
+                countBadge.innerText = accounts.length.toString();
+
+                const cardsHtml = accounts.map(acc => {
+                    const safePhone = String(acc.phone || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const safeName = escapeTickerHtml(acc.first_name || 'Telegram User');
+                    const selCount = acc.selected_count || 0;
+                    const totCount = acc.total_groups || 0;
+
+                    if (acc.is_active_now) {
+                        return `<div class="account-item is-active-tg">
+                            <div>
+                                <h4 translate="no" style="font-weight: 700; font-size: 14px;">${safeName}</h4>
+                                <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทรที่ล็อกอินอยู่: <strong translate="no">${escapeTickerHtml(acc.phone)}</strong></p>
+                                <span id="activeAccSelectedPill" class="acc-groups-pill">☑️ ติ๊กกลุ่มของเบอร์นี้ไว้ ${selCount} / ${totCount} กลุ่ม</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span class="status-badge-ok" style="padding: 6px 12px; font-size: 12px;">● ล็อกอินใช้งานอยู่</span>
+                                <button onclick="disconnectTelegramAccount()" class="btn-danger-outline">🗑️ ตัดการเชื่อมต่อ</button>
+                            </div>
+                        </div>`;
+                    }
+
+                    const switchBtn = acc.has_session
+                        ? `<button type="button" onclick="switchTelegramAccount('${safePhone}')" class="btn-switch-acc">🔄 สลับมาใช้เบอร์นี้</button>`
+                        : `<button type="button" onclick="openTelegramModal('${safePhone}')" class="btn-switch-acc" style="background: linear-gradient(135deg, #2481cc, #0ea5e9);">🔑 เชื่อมต่อใหม่ (กู้คืนการติ๊ก)</button>`;
+
+                    return `<div class="account-item is-saved-tg">
+                        <div>
+                            <h4 translate="no" style="font-weight: 700; font-size: 14px;">${safeName} <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;">(บันทึกไว้สลับใช้งาน)</span></h4>
+                            <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทร: <strong translate="no">${escapeTickerHtml(acc.phone)}</strong></p>
+                            <span class="acc-groups-pill">☑️ แยกเก็บการติ๊กไว้ ${selCount}${totCount > 0 ? ` / ${totCount}` : ''} กลุ่ม</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            ${switchBtn}
+                            <button type="button" onclick="deleteSavedAccountProfile('${safePhone}')" class="btn-danger-outline">✕ ลบโปรไฟล์</button>
+                        </div>
+                    </div>`;
+                }).join('');
+
+                const emptyActiveBanner = !activeAcc
+                    ? `<div class="empty-dashed-box" style="margin-bottom: 10px; padding: 14px;">ตอนนี้ยังไม่ได้เปิดใช้งานบัญชีใด กดปุ่ม <strong>🔄 สลับมาใช้เบอร์นี้</strong> หรือ <strong>🔑 เชื่อมต่อใหม่</strong> ด้านล่างได้เลยครับ (การติ๊กกลุ่มของแต่ละเบอร์ถูกเก็บแยกไว้แล้ว)</div>`
                     : '';
-                list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีบัญชี Telegram ที่เชื่อมต่อ กรุณากดปุ่มเพื่อผูกบัญชี${miniAppBtnHtml}</div>`;
-                countBadge.innerText = '0'; return;
+
+                list.innerHTML = emptyActiveBanner + cardsHtml;
+            } catch (e) {
+                console.error('loadUserAccounts error:', e);
+                const { data: accounts } = await supabaseClient
+                    .from('accounts')
+                    .select('*')
+                    .eq('user_id', currentUser.id)
+                    .eq('is_active', true)
+                    .order('updated_at', { ascending: false })
+                    .limit(1);
+                const activeList = accounts || [];
+                linkedAccountsCount = activeList.length;
+                if (activeList.length === 0) {
+                    list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีบัญชี Telegram ที่เชื่อมต่อ กรุณากดปุ่มเพื่อผูกบัญชี</div>`;
+                    countBadge.innerText = '0';
+                    return;
+                }
+                countBadge.innerText = '1';
+                const acc = activeList[0];
+                list.innerHTML = `<div class="account-item is-active-tg"><div><h4 translate="no" style="font-weight: 700; font-size: 14px;">${acc.first_name || 'Telegram User'}</h4><p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทรที่ล็อกอินอยู่: ${acc.phone}</p></div><div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"><span class="status-badge-ok" style="padding: 6px 12px; font-size: 12px;">● ล็อกอินใช้งานอยู่</span><button onclick="disconnectTelegramAccount()" class="btn-danger-outline">🗑️ ตัดการเชื่อมต่อ</button></div></div>`;
             }
-            countBadge.innerText = '1';
-            const acc = activeList[0];
-            list.innerHTML = `<div class="account-item"><div><h4 translate="no" style="font-weight: 700; font-size: 14px;">${acc.first_name || 'Telegram User'}</h4><p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทรที่ล็อกอินอยู่: ${acc.phone}</p></div><div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"><span class="status-badge-ok" style="padding: 6px 12px; font-size: 12px;">● ล็อกอินใช้งานอยู่</span><button onclick="disconnectTelegramAccount()" class="btn-danger-outline">🗑️ ตัดการเชื่อมต่อ</button></div></div>`;
+        }
+
+        async function switchTelegramAccount(phone) {
+            tgHaptic('medium');
+            if (!hasActiveLicense) return alert('⚠️ กรุณาเปิดสิทธิ์ทดลองฟรีหรือแพ็กเกจ VIP ก่อนสลับบัญชีครับ');
+            if (!confirm(`ต้องการสลับไปใช้งานบัญชี Telegram เบอร์ ${phone} ใช่หรือไม่?\n\n* ระบบจะบันทึกการติ๊กกลุ่มของเบอร์ปัจจุบันเก็บไว้ และโหลดกลุ่ม + การติ๊กเฉพาะของเบอร์ ${phone} ขึ้นมาแทนทันที`)) return;
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/telegram/switch-account`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ phone })
+                });
+                const result = await res.json();
+                if (!result.success) {
+                    if (result.needsOtp) {
+                        alert(result.error);
+                        openTelegramModal(phone);
+                        return;
+                    }
+                    throw new Error(result.error || 'สลับบัญชีไม่สำเร็จ');
+                }
+
+                showToastNotification(result.message);
+                await Promise.all([loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
+                if (result.needsSync) {
+                    await syncTelegramGroups(true);
+                }
+            } catch (e) {
+                alert('⚠️ สลับบัญชีไม่สำเร็จ: ' + e.message);
+            }
+        }
+
+        async function deleteSavedAccountProfile(phone) {
+            if (!confirm(`ยืนยันลบโปรไฟล์และการติ๊กกลุ่มที่บันทึกไว้ของเบอร์ ${phone} ถาวรใช่หรือไม่?`)) return;
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/telegram/accounts/${encodeURIComponent(phone)}`, {
+                    method: 'DELETE',
+                    headers
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+                showToastNotification(result.message);
+                await Promise.all([loadUserAccounts(), loadUserGroups()]);
+            } catch (e) {
+                alert('ลบโปรไฟล์ไม่สำเร็จ: ' + e.message);
+            }
         }
 
         function maybePromptMiniAppTelegramConnect() {
@@ -3834,6 +3977,8 @@
             const totalCount = allGroupsCache.length;
             document.getElementById('selectedCountPill').innerText = `เลือกไว้ ${selectedCount} / ${totalCount} กลุ่ม`;
             document.getElementById('sidebarGroupCount').innerText = `${selectedCount}/${totalCount} กลุ่ม`;
+            const accPill = document.getElementById('activeAccSelectedPill');
+            if (accPill) accPill.innerText = `☑️ ติ๊กกลุ่มของเบอร์นี้ไว้ ${selectedCount} / ${totalCount} กลุ่ม`;
         }
 
         async function loadUserGroups() {
@@ -4089,7 +4234,7 @@
             } catch (e) { console.error(e); }
         }
 
-        function openTelegramModal() {
+        function openTelegramModal(prefillPhone = '') {
             if (!hasActiveLicense) return alert('⚠️ บัญชีของคุณยังไม่ได้รับการอนุมัติแพ็กเกจฟรี กรุณาติดต่อผู้ดูแล @huimin168 เพื่อเปิดสิทธิ์ก่อนจึงจะเชื่อมต่อบัญชี Telegram ได้ครับ');
             document.getElementById('tgModal').style.display = 'flex';
             document.getElementById('tgStep1').style.display = 'block';
@@ -4097,6 +4242,10 @@
             document.getElementById('tgModalError').style.display = 'none';
             document.getElementById('tgCodeInput').value = '';
             document.getElementById('tgPasswordInput').value = '';
+            if (prefillPhone) {
+                const phoneEl = document.getElementById('tgPhoneInput');
+                if (phoneEl) phoneEl.value = prefillPhone;
+            }
 
             const tg = getTgWebApp();
             const autoBox = document.getElementById('tgMiniAppAutoConnectBox');
@@ -4260,7 +4409,7 @@
                 if (!res.ok) { const errData = await res.json().catch(() => null); throw new Error((errData && (errData.message || errData.error)) || 'กรุณากด F5 รีเฟรชหน้าเว็บเพื่อดูรายชื่อกลุ่ม'); }
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error || result.message);
-                await loadUserGroups();
+                await Promise.all([loadUserGroups(), loadUserAccounts()]);
                 if (silent) showToastNotification(`📁 ${result.message}`);
                 else alert(result.message);
             } catch (e) {
