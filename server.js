@@ -969,6 +969,213 @@ async function getActiveTelegramAccount(userId) {
     return (data && data.length > 0) ? data[0] : null;
 }
 
+// ================= PER-PHONE GROUP SELECTION & ACCOUNT PROFILES =================
+
+const memAccountProfiles = new Map(); // `${userId}::${phone}` -> profile row
+let profilesTableReady = true;
+let profilesTableWarned = false;
+
+function handleProfilesTableError(err, ctx) {
+    const msg = String((err && err.message) || '');
+    if (msg.includes('telegram_account_profiles') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
+        profilesTableReady = false;
+        if (!profilesTableWarned) {
+            profilesTableWarned = true;
+            console.warn('⚠️ ยังไม่พบตาราง telegram_account_profiles ใน Supabase — ระบบจะจำการติ๊กกลุ่มแยกตามเบอร์ชั่วคราวใน RAM จนกว่าจะรัน SQL');
+        }
+        return true;
+    }
+    if (msg) console.error(`${ctx} error:`, msg);
+    return false;
+}
+
+function profileKey(userId, phone) {
+    return `${userId}::${normalizePhoneNumber(phone)}`;
+}
+
+async function loadUserAccountProfiles(userId) {
+    const resultMap = new Map();
+
+    // 1) ดึงจาก RAM cache ก่อน
+    for (const [k, v] of memAccountProfiles.entries()) {
+        if (k.startsWith(`${userId}::`)) {
+            resultMap.set(v.phone, { ...v });
+        }
+    }
+
+    // 2) ดึงจาก Supabase (ถ้ามีตาราง)
+    if (profilesTableReady) {
+        try {
+            const { data, error } = await supabase
+                .from('telegram_account_profiles')
+                .select('*')
+                .eq('user_id', userId)
+                .order('updated_at', { ascending: false });
+
+            if (error) {
+                handleProfilesTableError(error, 'loadUserAccountProfiles');
+            } else if (Array.isArray(data)) {
+                for (const row of data) {
+                    const normPhone = normalizePhoneNumber(row.phone);
+                    if (!normPhone) continue;
+                    const normalizedRow = {
+                        user_id: userId,
+                        phone: normPhone,
+                        first_name: row.first_name || 'Telegram User',
+                        session_string: row.session_string || null,
+                        selected_group_ids: Array.isArray(row.selected_group_ids) ? row.selected_group_ids.map(String) : [],
+                        groups_snapshot: Array.isArray(row.groups_snapshot) ? row.groups_snapshot : [],
+                        updated_at: row.updated_at || new Date().toISOString()
+                    };
+                    resultMap.set(normPhone, normalizedRow);
+                    memAccountProfiles.set(profileKey(userId, normPhone), normalizedRow);
+                }
+            }
+        } catch (e) {}
+    }
+
+    return Array.from(resultMap.values()).sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
+}
+
+async function getPhoneProfile(userId, rawPhone) {
+    const phone = normalizePhoneNumber(rawPhone);
+    if (!userId || !phone) return null;
+    const profiles = await loadUserAccountProfiles(userId);
+    return profiles.find(p => p.phone === phone) || null;
+}
+
+async function upsertPhoneProfile(userId, rawPhone, patch = {}) {
+    const phone = normalizePhoneNumber(rawPhone);
+    if (!userId || !phone) return null;
+
+    const existing = await getPhoneProfile(userId, phone);
+    const merged = {
+        user_id: userId,
+        phone,
+        first_name: (typeof patch.first_name === 'string' && patch.first_name.trim())
+            ? patch.first_name.trim()
+            : ((existing && existing.first_name) || 'Telegram User'),
+        session_string: typeof patch.session_string !== 'undefined'
+            ? patch.session_string
+            : ((existing && existing.session_string) || null),
+        selected_group_ids: Array.isArray(patch.selected_group_ids)
+            ? [...new Set(patch.selected_group_ids.map(String))]
+            : ((existing && Array.isArray(existing.selected_group_ids)) ? existing.selected_group_ids : []),
+        groups_snapshot: Array.isArray(patch.groups_snapshot)
+            ? patch.groups_snapshot
+            : ((existing && Array.isArray(existing.groups_snapshot)) ? existing.groups_snapshot : []),
+        updated_at: new Date().toISOString()
+    };
+
+    memAccountProfiles.set(profileKey(userId, phone), merged);
+
+    if (profilesTableReady) {
+        try {
+            const { error } = await supabase
+                .from('telegram_account_profiles')
+                .upsert(merged, { onConflict: 'user_id,phone' });
+            if (error) handleProfilesTableError(error, 'upsertPhoneProfile');
+        } catch (e) {}
+    }
+
+    return merged;
+}
+
+async function deletePhoneProfile(userId, rawPhone) {
+    const phone = normalizePhoneNumber(rawPhone);
+    if (!userId || !phone) return;
+    memAccountProfiles.delete(profileKey(userId, phone));
+    if (profilesTableReady) {
+        try {
+            const { error } = await supabase
+                .from('telegram_account_profiles')
+                .delete()
+                .eq('user_id', userId)
+                .eq('phone', phone);
+            if (error) handleProfilesTableError(error, 'deletePhoneProfile');
+        } catch (e) {}
+    }
+}
+
+async function snapshotActiveAccountGroups(userId, explicitAccount = null) {
+    try {
+        const account = explicitAccount || await getActiveTelegramAccount(userId);
+        if (!account || !account.phone) return null;
+
+        const { data: rows, error } = await supabase
+            .from('groups')
+            .select('group_id, group_name, is_selected')
+            .eq('user_id', userId)
+            .order('group_name', { ascending: true });
+
+        if (error) throw error;
+
+        const allRows = rows || [];
+        const selectedIds = allRows.filter(g => g.is_selected === true).map(g => String(g.group_id));
+        const snapshot = allRows.map(g => ({
+            group_id: String(g.group_id),
+            group_name: g.group_name || 'กลุ่มไม่มีชื่อ'
+        }));
+
+        return await upsertPhoneProfile(userId, account.phone, {
+            first_name: account.first_name || 'Telegram User',
+            session_string: account.session_string || undefined,
+            selected_group_ids: selectedIds,
+            groups_snapshot: snapshot
+        });
+    } catch (e) {
+        console.error('snapshotActiveAccountGroups error:', e.message);
+        return null;
+    }
+}
+
+async function getSavedSelectedGroupSet(userId, rawPhone) {
+    const profile = await getPhoneProfile(userId, rawPhone);
+    if (!profile || !Array.isArray(profile.selected_group_ids)) return new Set();
+    return new Set(profile.selected_group_ids.map(String));
+}
+
+async function restoreGroupsFromPhoneProfile(userId, profile) {
+    await supabase.from('groups').delete().eq('user_id', userId);
+    if (!profile || !Array.isArray(profile.groups_snapshot) || profile.groups_snapshot.length === 0) {
+        return { total: 0, selected: 0 };
+    }
+
+    const selectedSet = new Set((profile.selected_group_ids || []).map(String));
+    const nowIso = new Date().toISOString();
+    const toInsert = [];
+    const seen = new Set();
+
+    for (const item of profile.groups_snapshot) {
+        const gid = item && item.group_id ? String(item.group_id) : '';
+        if (!gid || seen.has(gid)) continue;
+        seen.add(gid);
+        toInsert.push({
+            user_id: userId,
+            group_id: gid,
+            group_name: (item.group_name || 'กลุ่มไม่มีชื่อ').slice(0, 200),
+            is_selected: selectedSet.has(gid),
+            last_sent_at: null,
+            updated_at: nowIso
+        });
+    }
+
+    if (toInsert.length > 0) {
+        for (let i = 0; i < toInsert.length; i += 200) {
+            const chunk = toInsert.slice(i, i + 200);
+            const { error } = await supabase
+                .from('groups')
+                .upsert(chunk, { onConflict: 'user_id,group_id' });
+            if (error) throw error;
+        }
+    }
+
+    return {
+        total: toInsert.length,
+        selected: toInsert.filter(g => g.is_selected).length
+    };
+}
+
 app.post('/api/auth/register-pending', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const isNewRegistration = Boolean(req.body && req.body.isNewRegistration);
@@ -1889,6 +2096,12 @@ app.post('/api/admin/delete-user', authenticateUser, requireAdmin, async (req, r
 
         await supabase.from('execution_logs').delete().eq('user_id', targetUserId);
         await supabase.from('groups').delete().eq('user_id', targetUserId);
+        if (profilesTableReady) {
+            await supabase.from('telegram_account_profiles').delete().eq('user_id', targetUserId);
+        }
+        for (const k of Array.from(memAccountProfiles.keys())) {
+            if (k.startsWith(`${targetUserId}::`)) memAccountProfiles.delete(k);
+        }
         await supabase.from('accounts').delete().eq('user_id', targetUserId);
         await supabase.from('licenses').delete().eq('user_id', targetUserId);
 
@@ -2077,7 +2290,8 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
             }
         }
 
-        // ตรวจสอบว่ากำลังเปลี่ยนเป็นบัญชี Telegram ใหม่หรือไม่ (ป้องกันกลุ่มของ 2 บัญชีมารวมกัน)
+        // ตรวจสอบว่ากำลังเปลี่ยนเป็นบัญชี Telegram ใหม่หรือไม่ (แยกเก็บการติ๊กกลุ่มของเบอร์เดิมไว้ก่อนสลับ)
+        const prevActiveAccount = await getActiveTelegramAccount(userId);
         const { data: existingAccounts } = await supabase
             .from('accounts')
             .select('phone')
@@ -2087,6 +2301,11 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
         const isSwitchingTelegram = prevPhones.some(p => p !== phone) || prevPhones.length > 1;
 
         if (isSwitchingTelegram) {
+            // บันทึกการติ๊กกลุ่มและ Session ของเบอร์เดิมแยกเก็บไว้ใน telegram_account_profiles เผื่อสลับกลับมาใช้
+            if (prevActiveAccount && normalizePhoneNumber(prevActiveAccount.phone) !== phone) {
+                await snapshotActiveAccountGroups(userId, prevActiveAccount);
+            }
+
             const oldQ = userQueues.get(userId);
             if (oldQ) {
                 oldQ.isRunning = false;
@@ -2100,10 +2319,16 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
             }
             userFailedGroups.delete(userId);
             await markQueueStoppedInDB(userId, { loop_hours: 0 });
-            // ล้างรายการกลุ่มของบัญชี Telegram เดิมทิ้งทั้งหมด เพื่อไม่ให้ปนกับบัญชีที่ล็อกอินใหม่
+            // ล้างรายการกลุ่มของบัญชีเดิมออกจากตาราง groups เพื่อไม่ให้ปนกับบัญชีที่ล็อกอินใหม่
             await supabase.from('groups').delete().eq('user_id', userId);
             await supabase.from('accounts').delete().eq('user_id', userId);
         }
+
+        // บันทึกโปรไฟล์ของเบอร์ใหม่ (ยังคง selected_group_ids เดิมของเบอร์นี้ไว้ถ้าเคยเชื่อมต่อมาก่อน)
+        const savedProfile = await upsertPhoneProfile(userId, phone, {
+            first_name: firstName,
+            session_string: sessionString
+        });
 
         const { error: dbErr } = await supabase
             .from('accounts')
@@ -2121,12 +2346,18 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
         loginClients.delete(userId);
         await client.disconnect();
 
+        const rememberedCount = savedProfile && Array.isArray(savedProfile.selected_group_ids)
+            ? savedProfile.selected_group_ids.length
+            : 0;
+        const rememberNote = rememberedCount > 0 ? ` (จำการติ๊กกลุ่มเดิมของเบอร์นี้ไว้ ${rememberedCount} กลุ่ม)` : '';
+
         return res.json({
             success: true,
             switchedAccount: isSwitchingTelegram,
+            rememberedSelectedCount: rememberedCount,
             message: isSwitchingTelegram
-                ? `เปลี่ยนบัญชีเป็น ${firstName} (${phone}) และล้างกลุ่มของบัญชีเดิมเรียบร้อยแล้ว!`
-                : `เชื่อมต่อบัญชี ${firstName} สำเร็จเรียบร้อย!`,
+                ? `เปลี่ยนบัญชีเป็น ${firstName} (${phone}) เรียบร้อย! บันทึกการติ๊กกลุ่มของเบอร์เดิมแยกไว้แล้ว${rememberNote}`
+                : `เชื่อมต่อบัญชี ${firstName} สำเร็จเรียบร้อย!${rememberNote}`,
             account: { phone, firstName }
         });
     } catch (err) {
@@ -2138,11 +2369,23 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
 app.delete('/api/telegram/disconnect', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     try {
+        const activeAcc = await getActiveTelegramAccount(userId);
+        if (activeAcc && activeAcc.phone) {
+            // บันทึกการติ๊กกลุ่มของเบอร์นี้เก็บไว้ก่อนตัดการเชื่อมต่อ แต่ล้าง session_string เพื่อความปลอดภัย
+            await snapshotActiveAccountGroups(userId, activeAcc);
+            await upsertPhoneProfile(userId, activeAcc.phone, { session_string: null });
+        }
+
         const queue = userQueues.get(userId);
         if (queue) {
             queue.isRunning = false;
             queue.loopHours = 0;
             userQueues.delete(userId);
+        }
+        const aj = userAutoJoinJobs.get(userId);
+        if (aj) {
+            aj.isRunning = false;
+            userAutoJoinJobs.delete(userId);
         }
 
         userFailedGroups.delete(userId);
@@ -2154,7 +2397,184 @@ app.delete('/api/telegram/disconnect', authenticateUser, async (req, res) => {
 
         return res.json({
             success: true,
-            message: 'ตัดการเชื่อมต่อบัญชี Telegram และล้างรายการกลุ่มเรียบร้อยแล้ว'
+            message: 'ตัดการเชื่อมต่อบัญชี Telegram เรียบร้อยแล้ว (ระบบจำการติ๊กกลุ่มของเบอร์นี้ไว้ให้เผื่อกลับมาเชื่อมต่อใหม่)'
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.get('/api/telegram/accounts', authenticateUser, async (req, res) => {
+    const userId = req.user.id;
+    try {
+        const activeAcc = await getActiveTelegramAccount(userId);
+        const activePhone = activeAcc ? normalizePhoneNumber(activeAcc.phone) : null;
+
+        // ซิงก์โปรไฟล์ของบัญชีที่กำลังใช้งานอยู่ให้เป็นปัจจุบันเสมอ
+        if (activeAcc && activePhone) {
+            const existingProfile = await getPhoneProfile(userId, activePhone);
+            if (!existingProfile || !existingProfile.session_string) {
+                await snapshotActiveAccountGroups(userId, activeAcc);
+            }
+        }
+
+        const profiles = await loadUserAccountProfiles(userId);
+
+        // ดึงจำนวนกลุ่มปัจจุบันของบัญชีที่ใช้งานอยู่
+        let activeTotalGroups = 0;
+        let activeSelectedGroups = 0;
+        if (activePhone) {
+            const { data: liveGroups } = await supabase
+                .from('groups')
+                .select('is_selected')
+                .eq('user_id', userId);
+            activeTotalGroups = (liveGroups || []).length;
+            activeSelectedGroups = (liveGroups || []).filter(g => g.is_selected === true).length;
+        }
+
+        const formatted = profiles.map(p => {
+            const isCurrent = Boolean(activePhone && p.phone === activePhone);
+            return {
+                phone: p.phone,
+                first_name: p.first_name || 'Telegram User',
+                is_active_now: isCurrent,
+                has_session: isCurrent ? true : Boolean(p.session_string),
+                selected_count: isCurrent ? activeSelectedGroups : (Array.isArray(p.selected_group_ids) ? p.selected_group_ids.length : 0),
+                total_groups: isCurrent ? activeTotalGroups : (Array.isArray(p.groups_snapshot) ? p.groups_snapshot.length : 0),
+                updated_at: p.updated_at
+            };
+        });
+
+        // เรียงให้บัญชีที่ล็อกอินใช้งานอยู่ขึ้นอันแรกเสมอ
+        formatted.sort((a, b) => Number(b.is_active_now) - Number(a.is_active_now));
+
+        return res.json({
+            success: true,
+            profilesTableReady,
+            activePhone,
+            accounts: formatted
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/telegram/switch-account', authenticateUser, requireActiveLicense, async (req, res) => {
+    const userId = req.user.id;
+    const targetPhone = normalizePhoneNumber(req.body && req.body.phone);
+    if (!targetPhone) {
+        return res.status(400).json({ success: false, error: 'กรุณาระบุเบอร์ Telegram ที่ต้องการสลับ' });
+    }
+
+    try {
+        const currentAcc = await getActiveTelegramAccount(userId);
+        const currentPhone = currentAcc ? normalizePhoneNumber(currentAcc.phone) : null;
+
+        if (currentPhone && currentPhone === targetPhone) {
+            return res.json({
+                success: true,
+                alreadyActive: true,
+                message: `กำลังใช้งานบัญชี ${targetPhone} อยู่แล้วครับ`
+            });
+        }
+
+        const targetProfile = await getPhoneProfile(userId, targetPhone);
+        if (!targetProfile) {
+            return res.status(404).json({ success: false, error: 'ไม่พบข้อมูลบัญชี Telegram เบอร์นี้' });
+        }
+        if (!targetProfile.session_string) {
+            return res.status(400).json({
+                success: false,
+                needsOtp: true,
+                phone: targetPhone,
+                error: `เบอร์ ${targetPhone} ถูกตัดการเชื่อมต่อไปแล้ว กรุณายืนยันรหัส OTP ใหม่ (ระบบจะกู้คืนการติ๊กกลุ่มเดิม ${targetProfile.selected_group_ids.length} กลุ่มให้ทันที)`
+            });
+        }
+
+        // 1) บันทึกการติ๊กกลุ่มของบัญชีเดิมไว้ก่อนสลับ
+        if (currentAcc && currentPhone) {
+            await snapshotActiveAccountGroups(userId, currentAcc);
+        }
+
+        // 2) หยุดคิวเดิมเพื่อไม่ให้ยิงสลับบัญชี
+        const oldQ = userQueues.get(userId);
+        if (oldQ) {
+            oldQ.isRunning = false;
+            oldQ.loopHours = 0;
+            userQueues.delete(userId);
+        }
+        const oldAj = userAutoJoinJobs.get(userId);
+        if (oldAj) {
+            oldAj.isRunning = false;
+            userAutoJoinJobs.delete(userId);
+        }
+        userFailedGroups.delete(userId);
+        await markQueueStoppedInDB(userId, { loop_hours: 0 });
+
+        // 3) สลับบัญชีในตาราง accounts
+        await supabase.from('accounts').delete().eq('user_id', userId);
+        const { error: upErr } = await supabase
+            .from('accounts')
+            .upsert({
+                user_id: userId,
+                phone: targetProfile.phone,
+                session_string: targetProfile.session_string,
+                first_name: targetProfile.first_name || 'Telegram User',
+                is_active: true,
+                updated_at: new Date()
+            }, { onConflict: 'user_id' });
+
+        if (upErr) throw upErr;
+
+        // 4) กู้คืนรายชื่อกลุ่มและการติ๊กกลุ่มเฉพาะของเบอร์ที่สลับมาทันที
+        const restored = await restoreGroupsFromPhoneProfile(userId, targetProfile);
+
+        return res.json({
+            success: true,
+            account: {
+                phone: targetProfile.phone,
+                first_name: targetProfile.first_name || 'Telegram User'
+            },
+            restoredGroupsCount: restored.total,
+            restoredSelectedCount: restored.selected,
+            needsSync: restored.total === 0,
+            message: restored.total > 0
+                ? `🔄 สลับเป็น ${targetProfile.first_name || targetProfile.phone} (${targetProfile.phone}) เรียบร้อย! กู้คืนกลุ่ม ${restored.total} กลุ่ม (ติ๊กเลือกไว้ ${restored.selected} กลุ่ม)`
+                : `🔄 สลับเป็น ${targetProfile.first_name || targetProfile.phone} (${targetProfile.phone}) เรียบร้อย! กำลังดึงรายชื่อกลุ่มของเบอร์นี้...`
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.delete('/api/telegram/accounts/:phone', authenticateUser, async (req, res) => {
+    const userId = req.user.id;
+    const targetPhone = normalizePhoneNumber(decodeURIComponent(req.params.phone || ''));
+    if (!targetPhone) {
+        return res.status(400).json({ success: false, error: 'เบอร์โทรศัพท์ไม่ถูกต้อง' });
+    }
+
+    try {
+        const currentAcc = await getActiveTelegramAccount(userId);
+        const isCurrent = Boolean(currentAcc && normalizePhoneNumber(currentAcc.phone) === targetPhone);
+
+        if (isCurrent) {
+            const q = userQueues.get(userId);
+            if (q) {
+                q.isRunning = false;
+                q.loopHours = 0;
+                userQueues.delete(userId);
+            }
+            userFailedGroups.delete(userId);
+            await markQueueStoppedInDB(userId, { loop_hours: 0 });
+            await supabase.from('groups').delete().eq('user_id', userId);
+            await supabase.from('accounts').delete().eq('user_id', userId);
+        }
+
+        await deletePhoneProfile(userId, targetPhone);
+        return res.json({
+            success: true,
+            message: `🗑️ ลบโปรไฟล์และการติ๊กกลุ่มที่บันทึกไว้ของเบอร์ ${targetPhone} เรียบร้อยแล้ว`
         });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
@@ -2253,17 +2673,21 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
 
         await client.disconnect();
 
-        // ดึงรายการกลุ่มเดิมในฐานข้อมูล เพื่อเก็บสถานะติ๊กถูกเฉพาะกลุ่มที่ยังอยู่ในบัญชี Telegram นี้จริง และลบทิ้งทุกกลุ่มที่ไม่ใช่ของบัญชีนี้
-        const { data: existingRows, error: exErr } = await supabase
-            .from('groups')
-            .select('group_id, is_selected')
-            .eq('user_id', userId);
+        // ดึงรายการกลุ่มเดิมในฐานข้อมูล + การติ๊กที่บันทึกแยกไว้สำหรับเบอร์นี้โดยเฉพาะ
+        const [existingRes, savedPhoneSelectedSet] = await Promise.all([
+            supabase
+                .from('groups')
+                .select('group_id, is_selected')
+                .eq('user_id', userId),
+            getSavedSelectedGroupSet(userId, account.phone)
+        ]);
 
-        if (exErr) throw exErr;
+        if (existingRes.error) throw existingRes.error;
+        const existingRows = existingRes.data || [];
 
         const existingSelectedMap = new Map();
         const staleGroupIds = [];
-        for (const row of (existingRows || [])) {
+        for (const row of existingRows) {
             const gid = String(row.group_id);
             if (groupMap.has(gid)) {
                 existingSelectedMap.set(gid, Boolean(row.is_selected));
@@ -2288,12 +2712,18 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
             staleGroupIds.forEach(gid => clearFailedGroup(userId, gid));
         }
 
-        const validGroups = Array.from(groupMap.values()).map(g => ({
-            ...g,
-            is_selected: existingSelectedMap.has(String(g.group_id))
-                ? existingSelectedMap.get(String(g.group_id))
-                : false
-        }));
+        // ถ้าตาราง groups ว่าง (เพิ่งสลับเบอร์หรือเพิ่งเชื่อมใหม่) ให้กู้คืนการติ๊กของเบอร์นี้จาก savedPhoneSelectedSet อัตโนมัติ
+        const useSavedProfileTicks = existingRows.length === 0 && savedPhoneSelectedSet.size > 0;
+        const validGroups = Array.from(groupMap.values()).map(g => {
+            const gid = String(g.group_id);
+            let isSel = false;
+            if (existingSelectedMap.has(gid)) {
+                isSel = existingSelectedMap.get(gid);
+            } else if (useSavedProfileTicks) {
+                isSel = savedPhoneSelectedSet.has(gid);
+            }
+            return { ...g, is_selected: isSel };
+        });
 
         if (validGroups.length > 0) {
             const { error: upsertErr } = await supabase
@@ -2303,19 +2733,25 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
             if (upsertErr) throw upsertErr;
         }
 
+        // บันทึก snapshot รายชื่อกลุ่มและการติ๊กของเบอร์นี้เก็บแยกไว้ทันที
+        await snapshotActiveAccountGroups(userId, account);
+
         // ล้างคิวที่หยุดพักค้างอยู่เพื่อไม่ให้มีกลุ่มของบัญชีอื่นหลงเหลือ
         const q = userQueues.get(userId);
         if (q && !q.isRunning) {
             userQueues.delete(userId);
         }
 
+        const restoredSelCount = validGroups.filter(g => g.is_selected).length;
         const accLabel = `${(me && (me.firstName || me.username)) || account.first_name || 'Telegram'} (${account.phone})`;
         const pruneNote = removedCount > 0 ? ` • 🧹 ล้างกลุ่มที่ไม่ได้อยู่ในบัญชีนี้ออก ${removedCount} กลุ่ม` : '';
+        const restoreNote = (useSavedProfileTicks && restoredSelCount > 0) ? ` • ☑️ กู้คืนการติ๊กกลุ่มเดิมของเบอร์นี้ ${restoredSelCount} กลุ่ม` : '';
 
         return res.json({
             success: true,
-            message: `ดึงกลุ่มเฉพาะบัญชี ${accLabel} สำเร็จ ${validGroups.length} กลุ่ม${pruneNote}`,
+            message: `ดึงกลุ่มเฉพาะบัญชี ${accLabel} สำเร็จ ${validGroups.length} กลุ่ม${restoreNote}${pruneNote}`,
             count: validGroups.length,
+            restoredSelectedCount: restoredSelCount,
             removedCount,
             account: {
                 phone: account.phone,
@@ -2360,6 +2796,9 @@ app.post('/api/groups/toggle', authenticateUser, async (req, res) => {
             userQueues.delete(req.user.id);
         }
 
+        // อัปเดตการติ๊กกลุ่มแยกเก็บตามเบอร์ที่ล็อกอินอยู่ทันที
+        snapshotActiveAccountGroups(req.user.id).catch(() => {});
+
         return res.json({ success: true, is_selected: Boolean(is_selected) });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
@@ -2388,6 +2827,9 @@ app.post('/api/groups/toggle-all', authenticateUser, async (req, res) => {
         if (q && !q.isRunning) {
             userQueues.delete(req.user.id);
         }
+
+        // อัปเดตการติ๊กกลุ่มแยกเก็บตามเบอร์ที่ล็อกอินอยู่ทันที
+        snapshotActiveAccountGroups(req.user.id).catch(() => {});
 
         return res.json({ success: true });
     } catch (err) {
@@ -2453,6 +2895,8 @@ app.post('/api/groups/uncheck-failed', authenticateUser, async (req, res) => {
         if (q && Array.isArray(q.targets)) {
             q.targets = q.targets.filter(t => !idSet.has(String(t.group_id)));
         }
+
+        snapshotActiveAccountGroups(userId).catch(() => {});
 
         return res.json({
             success: true,
@@ -2966,6 +3410,9 @@ function launchQueueWorker(userId, queueState, runUname, options = {}) {
                             .update(groupErrUpdate)
                             .eq('user_id', userId)
                             .eq('group_id', target.group_id);
+                        if (shouldAutoUncheck) {
+                            snapshotActiveAccountGroups(userId, freshAcc).catch(() => {});
+                        }
 
                         const autoUncheckNote = shouldAutoUncheck
                             ? ' • 🧹 ติ๊กออกอัตโนมัติแล้ว (ไม่เสียรอบยิงซ้ำ)'
@@ -4037,6 +4484,7 @@ app.post('/api/starter-groups/auto-join/start', authenticateUser, requireActiveL
                 jobState.currentGroup = `- เชื่อมต่อ Telegram ไม่สำเร็จ: ${err.message} -`;
             } finally {
                 await client.disconnect().catch(() => {});
+                snapshotActiveAccountGroups(userId, account).catch(() => {});
                 if (jobState.isRunning) {
                     jobState.isRunning = false;
                     jobState.nextDelay = 0;
