@@ -860,7 +860,7 @@ async function getLatestSavedPosts(client) {
     let allMsgs = [];
 
     try {
-        const regularMsgs = await client.getMessages('me', { limit: 25 });
+        const regularMsgs = await client.getMessages('me', { limit: 60 });
         if (regularMsgs && regularMsgs.length > 0) {
             allMsgs.push(...regularMsgs);
         }
@@ -872,7 +872,7 @@ async function getLatestSavedPosts(client) {
                 offsetDate: 0,
                 offsetId: 0,
                 offsetPeer: new Api.InputPeerEmpty(),
-                limit: 20,
+                limit: 25,
                 hash: 0
             })
         );
@@ -891,7 +891,7 @@ async function getLatestSavedPosts(client) {
                 maxDate: 0,
                 offsetId: 0,
                 addOffset: 0,
-                limit: 25,
+                limit: 60,
                 maxId: 0,
                 minId: 0,
                 hash: 0
@@ -909,12 +909,64 @@ async function getLatestSavedPosts(client) {
         }
     }
 
-    return Array.from(uniqueMap.values()).sort((a, b) => {
+    // รวมข้อความที่มี groupedId เดียวกันให้เป็น 1 โพสต์อัลบั้ม (รองรับหลายรูป/วิดีโอในโพสต์เดียว)
+    const unitMap = new Map();
+    for (const m of uniqueMap.values()) {
+        const gid = m.groupedId ? String(m.groupedId) : '';
+        const unitKey = gid ? `album_${gid}` : `msg_${m.id}`;
+
+        if (!unitMap.has(unitKey)) {
+            unitMap.set(unitKey, {
+                id: unitKey,
+                groupedId: gid || null,
+                items: []
+            });
+        }
+        unitMap.get(unitKey).items.push(m);
+    }
+
+    const postUnits = [];
+    for (const unit of unitMap.values()) {
+        // เรียง ID น้อย -> มาก เพื่อให้ลำดับรูปภาพในอัลบั้มตรงกับต้นฉบับ 100%
+        unit.items.sort((a, b) => a.id - b.id);
+        const ids = unit.items.map(x => x.id);
+        const captions = unit.items
+            .map(x => (x.message && x.message.trim()) ? x.message.trim() : '')
+            .filter(Boolean);
+        const latestDate = Math.max(...unit.items.map(x => x.date || 0));
+        const latestId = Math.max(...ids);
+        const mediaCount = unit.items.filter(x => Boolean(x.media)).length;
+
+        postUnits.push({
+            id: unit.id,
+            ids,
+            isAlbum: ids.length > 1,
+            mediaCount,
+            message: captions.join('\n'),
+            date: latestDate,
+            latestId
+        });
+    }
+
+    return postUnits.sort((a, b) => {
         if ((b.date || 0) !== (a.date || 0)) {
             return (b.date || 0) - (a.date || 0);
         }
-        return b.id - a.id;
+        return b.latestId - a.latestId;
     });
+}
+
+async function getActiveTelegramAccount(userId) {
+    const { data, error } = await supabase
+        .from('accounts')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .order('updated_at', { ascending: false })
+        .limit(1);
+
+    if (error) throw error;
+    return (data && data.length > 0) ? data[0] : null;
 }
 
 app.post('/api/auth/register-pending', authenticateUser, async (req, res) => {
@@ -2025,6 +2077,34 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
             }
         }
 
+        // ตรวจสอบว่ากำลังเปลี่ยนเป็นบัญชี Telegram ใหม่หรือไม่ (ป้องกันกลุ่มของ 2 บัญชีมารวมกัน)
+        const { data: existingAccounts } = await supabase
+            .from('accounts')
+            .select('phone')
+            .eq('user_id', userId);
+
+        const prevPhones = (existingAccounts || []).map(a => normalizePhoneNumber(a.phone)).filter(Boolean);
+        const isSwitchingTelegram = prevPhones.some(p => p !== phone) || prevPhones.length > 1;
+
+        if (isSwitchingTelegram) {
+            const oldQ = userQueues.get(userId);
+            if (oldQ) {
+                oldQ.isRunning = false;
+                oldQ.loopHours = 0;
+                userQueues.delete(userId);
+            }
+            const oldAj = userAutoJoinJobs.get(userId);
+            if (oldAj) {
+                oldAj.isRunning = false;
+                userAutoJoinJobs.delete(userId);
+            }
+            userFailedGroups.delete(userId);
+            await markQueueStoppedInDB(userId, { loop_hours: 0 });
+            // ล้างรายการกลุ่มของบัญชี Telegram เดิมทิ้งทั้งหมด เพื่อไม่ให้ปนกับบัญชีที่ล็อกอินใหม่
+            await supabase.from('groups').delete().eq('user_id', userId);
+            await supabase.from('accounts').delete().eq('user_id', userId);
+        }
+
         const { error: dbErr } = await supabase
             .from('accounts')
             .upsert({
@@ -2043,7 +2123,10 @@ app.post('/api/telegram/verify-code', authenticateUser, async (req, res) => {
 
         return res.json({
             success: true,
-            message: `เชื่อมต่อบัญชี ${firstName} สำเร็จเรียบร้อย!`,
+            switchedAccount: isSwitchingTelegram,
+            message: isSwitchingTelegram
+                ? `เปลี่ยนบัญชีเป็น ${firstName} (${phone}) และล้างกลุ่มของบัญชีเดิมเรียบร้อยแล้ว!`
+                : `เชื่อมต่อบัญชี ${firstName} สำเร็จเรียบร้อย!`,
             account: { phone, firstName }
         });
     } catch (err) {
@@ -2078,18 +2161,49 @@ app.delete('/api/telegram/disconnect', authenticateUser, async (req, res) => {
     }
 });
 
+app.get('/api/groups', authenticateUser, async (req, res) => {
+    const userId = req.user.id;
+    try {
+        const account = await getActiveTelegramAccount(userId);
+        if (!account) {
+            // ถ้ายังไม่ได้เชื่อมต่อบัญชี Telegram ให้ไม่แสดงกลุ่มค้างจากบัญชีเก่า
+            await supabase.from('groups').delete().eq('user_id', userId);
+            return res.json({
+                success: true,
+                activeAccount: null,
+                groups: []
+            });
+        }
+
+        const { data: groups, error } = await supabase
+            .from('groups')
+            .select('*')
+            .eq('user_id', userId)
+            .order('group_name', { ascending: true });
+
+        if (error) throw error;
+
+        return res.json({
+            success: true,
+            activeAccount: {
+                phone: account.phone,
+                first_name: account.first_name || 'Telegram User',
+                updated_at: account.updated_at
+            },
+            groups: groups || []
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, async (req, res) => {
     const userId = req.user.id;
 
     try {
-        const { data: account, error: accErr } = await supabase
-            .from('accounts')
-            .select('*')
-            .eq('user_id', userId)
-            .eq('is_active', true)
-            .maybeSingle();
+        const account = await getActiveTelegramAccount(userId);
 
-        if (accErr || !account) {
+        if (!account) {
             return res.status(400).json({ success: false, error: 'กรุณาเชื่อมต่อบัญชี Telegram ก่อน' });
         }
 
@@ -2101,6 +2215,7 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
         );
 
         await client.connect();
+        const me = await client.getMe().catch(() => null);
         const dialogs = await client.getDialogs({});
         const groupMap = new Map();
 
@@ -2129,7 +2244,6 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
                             user_id: userId,
                             group_id: rawId,
                             group_name: dialog.title || 'กลุ่มไม่มีชื่อ',
-                            is_selected: false,
                             updated_at: new Date()
                         });
                     }
@@ -2139,7 +2253,48 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
 
         await client.disconnect();
 
-        const validGroups = Array.from(groupMap.values());
+        // ดึงรายการกลุ่มเดิมในฐานข้อมูล เพื่อเก็บสถานะติ๊กถูกเฉพาะกลุ่มที่ยังอยู่ในบัญชี Telegram นี้จริง และลบทิ้งทุกกลุ่มที่ไม่ใช่ของบัญชีนี้
+        const { data: existingRows, error: exErr } = await supabase
+            .from('groups')
+            .select('group_id, is_selected')
+            .eq('user_id', userId);
+
+        if (exErr) throw exErr;
+
+        const existingSelectedMap = new Map();
+        const staleGroupIds = [];
+        for (const row of (existingRows || [])) {
+            const gid = String(row.group_id);
+            if (groupMap.has(gid)) {
+                existingSelectedMap.set(gid, Boolean(row.is_selected));
+            } else {
+                staleGroupIds.push(gid);
+            }
+        }
+
+        // ลบกลุ่มที่ไม่ได้อยู่ในบัญชี Telegram ที่ล็อกอินอยู่ (แก้ปัญหากลุ่ม 2 บัญชีมารวมกันอย่างเด็ดขาด)
+        let removedCount = staleGroupIds.length;
+        if (groupMap.size === 0) {
+            await supabase.from('groups').delete().eq('user_id', userId);
+        } else if (staleGroupIds.length > 0) {
+            for (let i = 0; i < staleGroupIds.length; i += 200) {
+                const chunk = staleGroupIds.slice(i, i + 200);
+                await supabase
+                    .from('groups')
+                    .delete()
+                    .eq('user_id', userId)
+                    .in('group_id', chunk);
+            }
+            staleGroupIds.forEach(gid => clearFailedGroup(userId, gid));
+        }
+
+        const validGroups = Array.from(groupMap.values()).map(g => ({
+            ...g,
+            is_selected: existingSelectedMap.has(String(g.group_id))
+                ? existingSelectedMap.get(String(g.group_id))
+                : false
+        }));
+
         if (validGroups.length > 0) {
             const { error: upsertErr } = await supabase
                 .from('groups')
@@ -2148,10 +2303,24 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
             if (upsertErr) throw upsertErr;
         }
 
+        // ล้างคิวที่หยุดพักค้างอยู่เพื่อไม่ให้มีกลุ่มของบัญชีอื่นหลงเหลือ
+        const q = userQueues.get(userId);
+        if (q && !q.isRunning) {
+            userQueues.delete(userId);
+        }
+
+        const accLabel = `${(me && (me.firstName || me.username)) || account.first_name || 'Telegram'} (${account.phone})`;
+        const pruneNote = removedCount > 0 ? ` • 🧹 ล้างกลุ่มที่ไม่ได้อยู่ในบัญชีนี้ออก ${removedCount} กลุ่ม` : '';
+
         return res.json({
             success: true,
-            message: `ดึงกลุ่มสำเร็จทั้งหมด ${validGroups.length} กลุ่ม กรุณาติ๊กเลือกกลุ่มที่ต้องการยิงโพสต์`,
-            count: validGroups.length
+            message: `ดึงกลุ่มเฉพาะบัญชี ${accLabel} สำเร็จ ${validGroups.length} กลุ่ม${pruneNote}`,
+            count: validGroups.length,
+            removedCount,
+            account: {
+                phone: account.phone,
+                firstName: (me && (me.firstName || me.username)) || account.first_name || 'Telegram User'
+            }
         });
     } catch (err) {
         console.error('Sync Groups Error:', err);
@@ -2321,12 +2490,7 @@ app.get('/api/telegram/saved-messages', authenticateUser, async (req, res) => {
     const limitCount = Math.min(5, Math.max(1, parseInt(req.query.count, 10) || 1));
 
     try {
-        const { data: account } = await supabase
-            .from('accounts')
-            .select('*')
-            .eq('user_id', userId)
-            .eq('is_active', true)
-            .maybeSingle();
+        const account = await getActiveTelegramAccount(userId);
 
         if (!account) return res.status(400).json({ success: false, message: 'ไม่พบบัญชี Telegram' });
 
@@ -2348,16 +2512,21 @@ app.get('/api/telegram/saved-messages', authenticateUser, async (req, res) => {
 
         const selectedPosts = realPosts.slice(0, limitCount);
         const formattedMessages = selectedPosts.map((post, idx) => {
+            const albumBadge = post.isAlbum
+                ? ` | 🖼️ อัลบั้ม ${post.ids.length} รูป/สื่อ`
+                : (post.mediaCount > 0 ? ' | 🖼️ มีรูป/สื่อ' : '');
             const bodyText = (post.message && post.message.trim())
                 ? post.message
-                : '(โพสต์รูปภาพ/วิดีโอ/สติกเกอร์)';
+                : (post.isAlbum ? `(โพสต์อัลบั้ม ${post.ids.length} รูป/วิดีโอ ไม่มีแคปชัน)` : '(โพสต์รูปภาพ/วิดีโอ/สติกเกอร์)');
             const sentTime = post.date
                 ? new Date(post.date * 1000).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' })
                 : '';
             const label = limitCount > 1 ? `📌 โพสต์ชุดที่ ${idx + 1}` : `📱 บัญชี: ${me.firstName || 'Telegram'} (+${me.phone || account.phone})`;
             return {
                 id: post.id,
-                text: `${label}${sentTime ? ` | 🕒 ${sentTime}` : ''}\n----------------------------------------\n${bodyText}`
+                isAlbum: Boolean(post.isAlbum),
+                mediaCount: post.ids.length,
+                text: `${label}${albumBadge}${sentTime ? ` | 🕒 ${sentTime}` : ''}\n----------------------------------------\n${bodyText}`
             };
         });
 
@@ -2552,12 +2721,7 @@ function launchQueueWorker(userId, queueState, runUname, options = {}) {
                 }
             }
 
-            const { data: freshAcc } = await supabase
-                .from('accounts')
-                .select('*')
-                .eq('user_id', userId)
-                .eq('is_active', true)
-                .maybeSingle();
+            const freshAcc = await getActiveTelegramAccount(userId);
 
             if (!freshAcc) {
                 queueState.isRunning = false;
@@ -2583,6 +2747,41 @@ function launchQueueWorker(userId, queueState, runUname, options = {}) {
             try {
                 await client.connect();
                 await setAccountOnlineStatus(client, true);
+
+                // ตรวจสอบสิทธิ์ความเป็นสมาชิกกลุ่มจริงของบัญชี Telegram ที่ล็อกอินอยู่ ป้องกันยิงกลุ่มของอีกบัญชี
+                try {
+                    const liveDialogs = await client.getDialogs({});
+                    const ownedGroupIds = new Set();
+                    for (const d of liveDialogs) {
+                        if (d && d.entity && d.isGroup && !(d.isChannel && d.entity.broadcast === true)) {
+                            ownedGroupIds.add(String(d.id));
+                        }
+                    }
+                    if (ownedGroupIds.size > 0 && Array.isArray(queueState.targets) && queueState.targets.length > 0) {
+                        const foreignTargets = queueState.targets.filter(t => !ownedGroupIds.has(String(t.group_id)));
+                        if (foreignTargets.length > 0) {
+                            const foreignIds = foreignTargets.map(t => String(t.group_id));
+                            queueState.targets = queueState.targets.filter(t => ownedGroupIds.has(String(t.group_id)));
+                            queueState.total = queueState.sent + queueState.targets.length;
+                            for (let i = 0; i < foreignIds.length; i += 200) {
+                                await supabase
+                                    .from('groups')
+                                    .delete()
+                                    .eq('user_id', userId)
+                                    .in('group_id', foreignIds.slice(i, i + 200));
+                            }
+                            await supabase.from('execution_logs').insert({
+                                user_id: userId,
+                                group_name: 'ACCOUNT ISOLATION GUARD',
+                                status: 'success',
+                                message: `🧹 คัดกลุ่มที่ไม่ได้อยู่ในบัญชี Telegram (${freshAcc.phone}) ออกอัตโนมัติ ${foreignTargets.length} กลุ่ม`
+                            });
+                        }
+                    }
+                } catch (verifyDlgErr) {
+                    console.warn('Live dialog membership check warning:', verifyDlgErr.message);
+                }
+
                 const realPosts = await getLatestSavedPosts(client);
 
                 if (realPosts.length === 0) {
@@ -2620,7 +2819,9 @@ function launchQueueWorker(userId, queueState, runUname, options = {}) {
                     lastPickedPostId = chosenPost.id;
 
                     const poolRank = postPool.findIndex(p => p.id === chosenPost.id) + 1;
-                    const postTag = postPool.length > 1 ? ` • โพสต์ชุดที่ ${poolRank}/${postPool.length}` : '';
+                    const albumTag = chosenPost.isAlbum ? ` • 🖼️ อัลบั้ม ${chosenPost.ids.length} สื่อ` : '';
+                    const postTag = (postPool.length > 1 ? ` • โพสต์ชุดที่ ${poolRank}/${postPool.length}` : '') + albumTag;
+                    const msgIdsToForward = Array.isArray(chosenPost.ids) && chosenPost.ids.length > 0 ? chosenPost.ids : [chosenPost.id];
 
                     // จำลองคนเปิดกลุ่มและกำลังพิมพ์ 2–6 วินาทีก่อนส่งจริง
                     queueState.currentGroup = `✍️ กำลังเตรียมส่ง [รอบ ${queueState.cycleCount}${postTag}] ${target.group_name}`;
@@ -2634,7 +2835,7 @@ function launchQueueWorker(userId, queueState, runUname, options = {}) {
 
                     try {
                         const forwardOpts = {
-                            messages: [chosenPost.id],
+                            messages: msgIdsToForward,
                             fromPeer: 'me'
                         };
                         if (liveStealth.hideForward) {
@@ -2647,7 +2848,7 @@ function launchQueueWorker(userId, queueState, runUname, options = {}) {
                             const fMsg = String(fwdErr.message || '');
                             if (liveStealth.hideForward && (fMsg.includes('DROP_AUTHOR') || fMsg.includes('FORWARD'))) {
                                 await client.forwardMessages(target.group_id, {
-                                    messages: [chosenPost.id],
+                                    messages: msgIdsToForward,
                                     fromPeer: 'me'
                                 });
                             } else {
@@ -3216,12 +3417,7 @@ app.post('/api/run', authenticateUser, requireActiveLicense, async (req, res) =>
     }
 
     try {
-        const { data: account } = await supabase
-            .from('accounts')
-            .select('*')
-            .eq('user_id', userId)
-            .eq('is_active', true)
-            .maybeSingle();
+        const account = await getActiveTelegramAccount(userId);
 
         if (!account) return res.status(400).json({ success: false, message: 'ไม่พบบัญชี Telegram' });
 
@@ -3351,6 +3547,523 @@ app.post('/api/stop', authenticateUser, async (req, res) => {
     });
 });
 
+// ================= STARTER GROUPS DIRECTORY & SAFE AUTO-JOIN =================
+
+const memStarterGroups = []; // Fallback cache / synced from starter_groups table
+const userAutoJoinJobs = new Map(); // userId -> live auto-join state
+let starterTableReady = true;
+let starterTableWarned = false;
+
+function handleStarterTableError(err, ctx) {
+    const msg = String((err && err.message) || '');
+    if (msg.includes('starter_groups') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
+        starterTableReady = false;
+        if (!starterTableWarned) {
+            starterTableWarned = true;
+            console.warn('⚠️ ยังไม่พบตาราง starter_groups ใน Supabase — ระบบจะเก็บคลังกลุ่มชั่วคราวใน RAM จนกว่าจะรัน SQL');
+        }
+        return true;
+    }
+    if (msg) console.error(`${ctx} error:`, msg);
+    return false;
+}
+
+function parseTelegramInvite(rawInput) {
+    let s = String(rawInput || '').trim();
+    if (!s) return null;
+
+    // รองรับ @username
+    if (/^@[a-zA-Z][a-zA-Z0-9_]{3,64}$/.test(s)) {
+        const uname = s.slice(1);
+        return { type: 'username', username: uname, normalized: `https://t.me/${uname}` };
+    }
+
+    // ตัด query string หรือเครื่องหมายปิดท้ายที่ไม่จำเป็น
+    s = s.replace(/\s+/g, '');
+    s = s.replace(/^http:\/\//i, 'https://');
+    if (/^(t\.me|telegram\.me)\//i.test(s)) {
+        s = 'https://' + s;
+    }
+
+    // ลิงก์เชิญส่วนตัว: t.me/+HASH หรือ t.me/joinchat/HASH
+    let m = s.match(/^https:\/\/(?:t\.me|telegram\.me)\/(?:\+|joinchat\/)([a-zA-Z0-9_-]{8,64})\/?$/i);
+    if (m) {
+        return { type: 'invite', hash: m[1], normalized: `https://t.me/+${m[1]}` };
+    }
+
+    // ลิงก์สาธารณะ: t.me/username
+    m = s.match(/^https:\/\/(?:t\.me|telegram\.me)\/([a-zA-Z][a-zA-Z0-9_]{3,64})\/?$/i);
+    if (m) {
+        const uname = m[1];
+        if (['joinchat', 'addlist', 'c', 's', 'share'].includes(uname.toLowerCase())) return null;
+        return { type: 'username', username: uname, normalized: `https://t.me/${uname}` };
+    }
+
+    return null;
+}
+
+async function loadStarterGroupsList() {
+    if (starterTableReady) {
+        try {
+            const { data, error } = await supabase
+                .from('starter_groups')
+                .select('*')
+                .order('created_at', { ascending: false })
+                .limit(2000);
+            if (error) {
+                handleStarterTableError(error, 'loadStarterGroupsList');
+            } else if (Array.isArray(data)) {
+                memStarterGroups.length = 0;
+                for (const row of data) memStarterGroups.push(row);
+            }
+        } catch (e) {}
+    }
+    return [...memStarterGroups];
+}
+
+function getAutoJoinStatusPayload(userId) {
+    const job = userAutoJoinJobs.get(userId);
+    if (!job) {
+        return {
+            isRunning: false,
+            joined: 0,
+            alreadyJoined: 0,
+            failed: 0,
+            remaining: 0,
+            total: 0,
+            currentGroup: '-',
+            nextDelay: 0,
+            speedMode: 'safe'
+        };
+    }
+    return {
+        isRunning: Boolean(job.isRunning),
+        joined: job.joined || 0,
+        alreadyJoined: job.alreadyJoined || 0,
+        failed: job.failed || 0,
+        remaining: Array.isArray(job.targets) ? job.targets.length : 0,
+        total: job.total || 0,
+        currentGroup: job.currentGroup || '-',
+        nextDelay: job.nextDelay || 0,
+        speedMode: job.speedMode || 'safe'
+    };
+}
+
+function extractChatFromJoinResult(result, fallbackTitle) {
+    try {
+        const chats = (result && Array.isArray(result.chats)) ? result.chats : [];
+        const chat = chats[0];
+        if (!chat || !chat.id) return null;
+        let rawId = String(chat.id);
+        const cls = chat.className || '';
+        // รูปแบบ ID ของ Telethon / GramJS Dialog: Channel/Supergroup จะนำหน้าด้วย -100, Basic Chat นำหน้าด้วย -
+        if (cls === 'Channel' || cls === 'ChannelForbidden') {
+            if (!rawId.startsWith('-100')) rawId = `-100${rawId.replace(/^-/, '')}`;
+        } else if (cls === 'Chat' || cls === 'ChatForbidden') {
+            if (!rawId.startsWith('-')) rawId = `-${rawId}`;
+        }
+        return {
+            group_id: rawId,
+            group_name: chat.title || fallbackTitle || 'กลุ่มไม่มีชื่อ'
+        };
+    } catch (e) {
+        return null;
+    }
+}
+
+app.get('/api/starter-groups', authenticateUser, async (req, res) => {
+    try {
+        const groups = await loadStarterGroupsList();
+        const categories = [...new Set(groups.map(g => (g.category || 'ทั่วไป').trim()).filter(Boolean))];
+        return res.json({
+            success: true,
+            tableReady: starterTableReady,
+            totalCount: groups.length,
+            categories,
+            groups,
+            autoJoinStatus: getAutoJoinStatusPayload(req.user.id)
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.get('/api/starter-groups/auto-join/status', authenticateUser, (req, res) => {
+    return res.json({
+        success: true,
+        status: getAutoJoinStatusPayload(req.user.id)
+    });
+});
+
+app.post('/api/admin/starter-groups', authenticateUser, requireAdmin, async (req, res) => {
+    const { bulkText, defaultCategory, title, invite_link, category, member_hint } = req.body || {};
+    const adminName = (req.user.email || '').split('@')[0];
+    const fallbackCat = String(defaultCategory || category || 'ทั่วไป').trim() || 'ทั่วไป';
+    const parsedItems = [];
+
+    if (typeof bulkText === 'string' && bulkText.trim()) {
+        const lines = bulkText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        for (const line of lines) {
+            const parts = line.split('|').map(p => p.trim());
+            let rawLink = '';
+            let gTitle = '';
+            let gCat = fallbackCat;
+            let gMembers = '';
+
+            if (parts.length === 1) {
+                rawLink = parts[0];
+            } else {
+                // ตรวจว่าคอลัมน์ไหนเป็นลิงก์ Telegram
+                if (parseTelegramInvite(parts[0])) {
+                    rawLink = parts[0];
+                    gTitle = parts[1] || '';
+                    gCat = parts[2] || fallbackCat;
+                    gMembers = parts[3] || '';
+                } else {
+                    gTitle = parts[0] || '';
+                    rawLink = parts[1] || '';
+                    gCat = parts[2] || fallbackCat;
+                    gMembers = parts[3] || '';
+                }
+            }
+
+            const parsed = parseTelegramInvite(rawLink);
+            if (!parsed) continue;
+
+            const finalTitle = gTitle || (parsed.type === 'username' ? `@${parsed.username}` : `กลุ่มเชิญ (${parsed.hash.slice(0, 6)}…)`);
+            parsedItems.push({
+                title: finalTitle.slice(0, 120),
+                invite_link: parsed.normalized,
+                category: (gCat || fallbackCat).slice(0, 50),
+                member_hint: (gMembers || '').slice(0, 40),
+                created_by: adminName
+            });
+        }
+    } else if (invite_link) {
+        const parsed = parseTelegramInvite(invite_link);
+        if (!parsed) {
+            return res.status(400).json({ success: false, error: 'รูปแบบลิงก์ Telegram ไม่ถูกต้อง (ต้องเป็น https://t.me/..., https://t.me/+... หรือ @username)' });
+        }
+        parsedItems.push({
+            title: String(title || (parsed.type === 'username' ? `@${parsed.username}` : `กลุ่มเชิญ (${parsed.hash.slice(0, 6)}…)`)).trim().slice(0, 120),
+            invite_link: parsed.normalized,
+            category: fallbackCat.slice(0, 50),
+            member_hint: String(member_hint || '').trim().slice(0, 40),
+            created_by: adminName
+        });
+    }
+
+    if (parsedItems.length === 0) {
+        return res.status(400).json({
+            success: false,
+            error: 'ไม่พบลิงก์กลุ่ม Telegram ที่ถูกต้อง (ตัวอย่าง: ชื่อกลุ่ม | https://t.me/groupname | ซื้อขาย หรือวางลิงก์ https://t.me/... บรรทัดละ 1 ลิงก์)'
+        });
+    }
+
+    // ลบลิงก์ซ้ำภายในชุดเดียวกัน
+    const uniqueByLink = new Map();
+    for (const item of parsedItems) {
+        uniqueByLink.set(item.invite_link.toLowerCase(), item);
+    }
+    const cleanBatch = Array.from(uniqueByLink.values());
+
+    try {
+        if (starterTableReady) {
+            const { error } = await supabase
+                .from('starter_groups')
+                .upsert(cleanBatch, { onConflict: 'invite_link' });
+            if (error && !handleStarterTableError(error, 'insert starter_groups')) {
+                throw error;
+            }
+        }
+
+        if (!starterTableReady) {
+            for (const item of cleanBatch) {
+                const idx = memStarterGroups.findIndex(x => x.invite_link.toLowerCase() === item.invite_link.toLowerCase());
+                const row = { id: crypto.randomUUID(), ...item, created_at: new Date().toISOString() };
+                if (idx >= 0) memStarterGroups[idx] = { ...memStarterGroups[idx], ...item };
+                else memStarterGroups.unshift(row);
+            }
+        } else {
+            await loadStarterGroupsList();
+        }
+
+        return res.json({
+            success: true,
+            addedCount: cleanBatch.length,
+            message: `✅ เพิ่มกลุ่มเข้าคลังเริ่มต้นเรียบร้อย ${cleanBatch.length} กลุ่ม`
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.delete('/api/admin/starter-groups/:id', authenticateUser, requireAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ success: false, error: 'ไม่พบรหัสกลุ่มที่ต้องการลบ' });
+
+    try {
+        if (starterTableReady) {
+            const { error } = await supabase.from('starter_groups').delete().eq('id', id);
+            if (error && !handleStarterTableError(error, 'delete starter_groups')) {
+                throw error;
+            }
+        }
+        const idx = memStarterGroups.findIndex(g => String(g.id) === id);
+        if (idx >= 0) memStarterGroups.splice(idx, 1);
+
+        return res.json({ success: true, message: '🗑️ ลบกลุ่มออกจากคลังเริ่มต้นเรียบร้อยแล้ว' });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/starter-groups/auto-join/start', authenticateUser, requireActiveLicense, async (req, res) => {
+    const userId = req.user.id;
+    const uname = (req.user.email || '').split('@')[0];
+    const fp = getClientFingerprint(req);
+
+    if (!req.isAdmin) {
+        const ipBan = isIpBlocked(fp.ip);
+        if (ipBan) {
+            return res.status(403).json({
+                success: false,
+                error: `เครือข่าย (IP: ${fp.ip}) ถูกจำกัดสิทธิ์การใช้งาน กรุณาติดต่อผู้ดูแล @huimin168`
+            });
+        }
+    }
+
+    const existingJob = userAutoJoinJobs.get(userId);
+    if (existingJob && existingJob.isRunning) {
+        return res.status(400).json({ success: false, error: 'ระบบกำลังทยอยเข้ากลุ่มอยู่แล้ว กรุณารอให้เสร็จหรือกดหยุดก่อนครับ' });
+    }
+
+    const { groupIds, speedMode, autoSelectJoined } = req.body || {};
+    const selectedIds = Array.isArray(groupIds) ? groupIds.map(String).filter(Boolean) : [];
+    if (selectedIds.length === 0) {
+        return res.status(400).json({ success: false, error: 'กรุณาติ๊กเลือกกลุ่มจากคลังเริ่มต้นอย่างน้อย 1 กลุ่มก่อนเริ่มทยอยเข้ากลุ่ม' });
+    }
+
+    const mode = speedMode === 'ultra_safe' ? 'ultra_safe' : 'safe';
+    const shouldAutoSelect = autoSelectJoined !== false;
+
+    try {
+        const account = await getActiveTelegramAccount(userId);
+
+        if (!account) {
+            return res.status(400).json({ success: false, error: 'กรุณาเชื่อมต่อบัญชี Telegram ก่อนใช้งานระบบทยอยเข้ากลุ่มอัตโนมัติ' });
+        }
+
+        const allStarter = await loadStarterGroupsList();
+        const idSet = new Set(selectedIds);
+        let targets = allStarter.filter(g => idSet.has(String(g.id)));
+        if (targets.length === 0) {
+            return res.status(400).json({ success: false, error: 'ไม่พบกลุ่มที่เลือกในคลังเริ่มต้น' });
+        }
+
+        // จำกัดสูงสุด 50 กลุ่มต่อรอบเพื่อป้องกัน Telegram จำกัดสิทธิ์การเข้ากลุ่มถี่เกินไป
+        const MAX_JOIN_PER_BATCH = 50;
+        if (targets.length > MAX_JOIN_PER_BATCH) {
+            targets = targets.slice(0, MAX_JOIN_PER_BATCH);
+        }
+
+        const jobState = {
+            isRunning: true,
+            targets: shuffleArray(targets),
+            total: targets.length,
+            joined: 0,
+            alreadyJoined: 0,
+            failed: 0,
+            currentGroup: 'กำลังเตรียมเชื่อมต่อ Telegram...',
+            nextDelay: 0,
+            speedMode: mode,
+            autoSelectJoined: shouldAutoSelect
+        };
+        userAutoJoinJobs.set(userId, jobState);
+
+        pushAdminNotification('🌐 เริ่มทยอยเข้ากลุ่มอัตโนมัติ', `ผู้ใช้ ${uname} เริ่ม Safe Auto-Join จำนวน ${targets.length} กลุ่ม (${mode})`);
+
+        // รัน Worker เบื้องหลังแบบสุ่มเวลาเนียนเหมือนคนกดเข้ากลุ่มเอง
+        (async () => {
+            const client = new TelegramClient(
+                new StringSession(account.session_string),
+                TELEGRAM_API_ID,
+                TELEGRAM_API_HASH,
+                { connectionRetries: 5 }
+            );
+
+            let joinedBurst = 0;
+            const burstLimit = mode === 'ultra_safe' ? randInt(4, 6) : randInt(6, 9);
+
+            try {
+                await client.connect();
+                await setAccountOnlineStatus(client, true);
+
+                while (jobState.isRunning && jobState.targets.length > 0 && !isServerShuttingDown) {
+                    const target = jobState.targets.shift();
+                    const parsed = parseTelegramInvite(target.invite_link);
+                    if (!parsed) {
+                        jobState.failed++;
+                        continue;
+                    }
+
+                    jobState.currentGroup = `กำลังเข้ากลุ่ม: ${target.title}`;
+
+                    try {
+                        let joinRes = null;
+                        if (parsed.type === 'invite') {
+                            joinRes = await client.invoke(new Api.messages.ImportChatInvite({ hash: parsed.hash }));
+                        } else {
+                            joinRes = await client.invoke(new Api.channels.JoinChannel({ channel: parsed.username }));
+                        }
+
+                        jobState.joined++;
+                        joinedBurst++;
+
+                        const chatInfo = extractChatFromJoinResult(joinRes, target.title);
+                        if (chatInfo) {
+                            await supabase.from('groups').upsert({
+                                user_id: userId,
+                                group_id: chatInfo.group_id,
+                                group_name: chatInfo.group_name,
+                                is_selected: shouldAutoSelect,
+                                updated_at: new Date()
+                            }, { onConflict: 'user_id,group_id' });
+                        }
+
+                        await supabase.from('execution_logs').insert({
+                            user_id: userId,
+                            group_name: `AUTO-JOIN: ${target.title}`,
+                            status: 'success',
+                            message: `✅ เข้ากลุ่ม "${target.title}" สำเร็จ${shouldAutoSelect ? ' (เพิ่มเข้ารายการยิงอัตโนมัติแล้ว)' : ''}`
+                        });
+                    } catch (joinErr) {
+                        const msg = String(joinErr.message || joinErr.errorMessage || '');
+                        const upper = msg.toUpperCase();
+                        const floodSec = parseFloodWaitSeconds(joinErr);
+
+                        if (upper.includes('USER_ALREADY_PARTICIPANT')) {
+                            jobState.alreadyJoined++;
+                            if (parsed.type === 'username') {
+                                try {
+                                    const ent = await client.getEntity(parsed.username);
+                                    const chatInfo = extractChatFromJoinResult({ chats: [ent] }, target.title);
+                                    if (chatInfo) {
+                                        await supabase.from('groups').upsert({
+                                            user_id: userId,
+                                            group_id: chatInfo.group_id,
+                                            group_name: chatInfo.group_name,
+                                            is_selected: shouldAutoSelect,
+                                            updated_at: new Date()
+                                        }, { onConflict: 'user_id,group_id' });
+                                    }
+                                } catch (e) {}
+                            }
+                            await supabase.from('execution_logs').insert({
+                                user_id: userId,
+                                group_name: `AUTO-JOIN: ${target.title}`,
+                                status: 'success',
+                                message: `ℹ️ อยู่ในกลุ่ม "${target.title}" อยู่แล้ว`
+                            });
+                        } else if (upper.includes('INVITE_REQUEST_SENT')) {
+                            jobState.joined++;
+                            joinedBurst++;
+                            await supabase.from('execution_logs').insert({
+                                user_id: userId,
+                                group_name: `AUTO-JOIN: ${target.title}`,
+                                status: 'success',
+                                message: `📨 ส่งคำขอเข้ากลุ่ม "${target.title}" แล้ว (รอแอดมินกลุ่มอนุมัติ)`
+                            });
+                        } else if (floodSec !== null) {
+                            jobState.targets.unshift(target);
+                            if (floodSec <= 300) {
+                                const cool = floodSec + randInt(15, 35);
+                                jobState.currentGroup = `🛡️ ติด FloodWait (${floodSec} วิ) • พักคูลดาวน์ ${cool} วิ ก่อนเข้ากลุ่มต่อ`;
+                                await sleepInterruptible(cool, jobState);
+                                continue;
+                            } else {
+                                jobState.isRunning = false;
+                                jobState.currentGroup = `- หยุดอัตโนมัติเพราะ FloodWait นาน (${Math.ceil(floodSec / 60)} นาที) เพื่อเซฟบัญชี -`;
+                                await supabase.from('execution_logs').insert({
+                                    user_id: userId,
+                                    group_name: `AUTO-JOIN: ${target.title}`,
+                                    status: 'error',
+                                    message: `🛡️ หยุดทยอยเข้ากลุ่มอัตโนมัติเพราะ FloodWait ${floodSec} วิ`
+                                });
+                                break;
+                            }
+                        } else {
+                            jobState.failed++;
+                            let readable = msg;
+                            if (upper.includes('INVITE_HASH_EXPIRED')) readable = 'ลิงก์เชิญหมดอายุแล้ว';
+                            else if (upper.includes('INVITE_HASH_INVALID')) readable = 'ลิงก์เชิญไม่ถูกต้อง';
+                            else if (upper.includes('CHANNELS_TOO_MUCH')) readable = 'บัญชีนี้เข้ากลุ่มเต็มขีดจำกัดของ Telegram แล้ว';
+                            else if (upper.includes('USERNAME_NOT_OCCUPIED') || upper.includes('USERNAME_INVALID')) readable = 'ไม่พบชื่อกลุ่มนี้บน Telegram';
+
+                            await supabase.from('execution_logs').insert({
+                                user_id: userId,
+                                group_name: `AUTO-JOIN: ${target.title}`,
+                                status: 'error',
+                                message: `❌ เข้ากลุ่ม "${target.title}" ไม่สำเร็จ: ${readable}`
+                            });
+
+                            if (upper.includes('CHANNELS_TOO_MUCH')) {
+                                jobState.isRunning = false;
+                                jobState.currentGroup = '- บัญชีเข้ากลุ่มครบขีดจำกัดของ Telegram แล้ว -';
+                                break;
+                            }
+                        }
+                    }
+
+                    if (jobState.targets.length > 0 && jobState.isRunning) {
+                        if (joinedBurst >= burstLimit) {
+                            const breakSec = mode === 'ultra_safe' ? randInt(240, 420) : randInt(160, 280);
+                            jobState.currentGroup = `☕ พักเบรกเซฟบัญชี ~${(breakSec / 60).toFixed(1)} นาที (หลังเข้ากลุ่มครบชุด)`;
+                            await setAccountOnlineStatus(client, false);
+                            await sleepInterruptible(breakSec, jobState);
+                            joinedBurst = 0;
+                            if (jobState.isRunning) await setAccountOnlineStatus(client, true);
+                        } else {
+                            const waitSec = mode === 'ultra_safe' ? randInt(75, 150) : randInt(45, 95);
+                            jobState.currentGroup = `⏳ พักสุ่ม ${waitSec} วิ เพื่อเซฟบัญชี (เหลืออีก ${jobState.targets.length} กลุ่ม)`;
+                            await sleepInterruptible(waitSec, jobState);
+                        }
+                    }
+                }
+
+                await setAccountOnlineStatus(client, false);
+            } catch (err) {
+                console.error(`Auto-join worker error for ${userId}:`, err.message);
+                jobState.currentGroup = `- เชื่อมต่อ Telegram ไม่สำเร็จ: ${err.message} -`;
+            } finally {
+                await client.disconnect().catch(() => {});
+                if (jobState.isRunning) {
+                    jobState.isRunning = false;
+                    jobState.nextDelay = 0;
+                    jobState.currentGroup = `✅ ทยอยเข้ากลุ่มเสร็จสิ้น (เข้าใหม่ ${jobState.joined} • อยู่แล้ว ${jobState.alreadyJoined} • ไม่สำเร็จ ${jobState.failed})`;
+                }
+            }
+        })();
+
+        return res.json({
+            success: true,
+            message: `🚀 เริ่มระบบทยอยเข้ากลุ่มอัตโนมัติจำนวน ${targets.length} กลุ่มแล้ว (สุ่มหน่วงเวลาเซฟบัญชี ปิดหน้าจอได้เลย)`
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/starter-groups/auto-join/stop', authenticateUser, (req, res) => {
+    const job = userAutoJoinJobs.get(req.user.id);
+    if (job) {
+        job.isRunning = false;
+        job.nextDelay = 0;
+        job.currentGroup = `- หยุดทยอยเข้ากลุ่มแล้ว (เข้าสำเร็จ ${job.joined} • อยู่แล้ว ${job.alreadyJoined}) -`;
+    }
+    return res.json({ success: true, message: '⏹ สั่งหยุดระบบทยอยเข้ากลุ่มเรียบร้อยแล้ว' });
+});
+
 // ================= PUBLIC LIVE TICKER API (ANONYMIZED) =================
 
 let publicTickerCache = { ts: 0, payload: null };
@@ -3371,23 +4084,28 @@ app.get('/api/public/live-ticker', async (req, res) => {
             'QUIET HOURS (พักช่วงดึก)'
         ];
 
-        const [logs24Res, recentRes, groupsCountRes] = await Promise.all([
+        const [logs24Res, recentRes, groupsCountRes, starterCountRes] = await Promise.all([
             supabase
                 .from('execution_logs')
                 .select('group_name', { count: 'exact', head: true })
                 .eq('status', 'success')
                 .gte('created_at', since24h)
-                .not('group_name', 'in', `(${systemNames.map(s => `"${s}"`).join(',')})`),
+                .not('group_name', 'in', `(${systemNames.map(s => `"${s}"`).join(',')})`)
+                .not('group_name', 'like', 'AUTO-JOIN:%'),
             supabase
                 .from('execution_logs')
                 .select('group_name, created_at')
                 .eq('status', 'success')
                 .not('group_name', 'in', `(${systemNames.map(s => `"${s}"`).join(',')})`)
+                .not('group_name', 'like', 'AUTO-JOIN:%')
                 .order('created_at', { ascending: false })
                 .limit(12),
             supabase
                 .from('groups')
-                .select('id', { count: 'exact', head: true })
+                .select('id', { count: 'exact', head: true }),
+            starterTableReady
+                ? supabase.from('starter_groups').select('id', { count: 'exact', head: true })
+                : Promise.resolve({ count: memStarterGroups.length })
         ]);
 
         let activeQueues = 0;
@@ -3412,10 +4130,12 @@ app.get('/api/public/live-ticker', async (req, res) => {
             if (recentDeliveries.length >= 8) break;
         }
 
+        const starterCount = (starterCountRes && starterCountRes.count) ? starterCountRes.count : memStarterGroups.length;
         const payload = {
             success: true,
             sent24h: logs24Res.count || 0,
-            totalGroups: groupsCountRes.count || 0,
+            totalGroups: (groupsCountRes.count || 0) + starterCount,
+            starterGroupsCount: starterCount,
             activeQueues,
             recentDeliveries,
             updatedAt: new Date().toISOString()
@@ -3457,6 +4177,7 @@ app.get('/', (req, res) => {
 app.listen(PORT, () => {
     console.log(`🚀 TeleAuto Multi-Tenant Server กำลังทำงานที่พอร์ต ${PORT}`);
     loadSecurityTablesOnStartup().catch(console.error);
+    loadStarterGroupsList().catch(console.error);
     // รอ 5 วินาทีหลังเซิร์ฟเวอร์เปิด แล้วกู้คืนคิวที่เปิดค้างไว้จาก Supabase อัตโนมัติ
     setTimeout(() => {
         autoResumeSavedQueues().catch(console.error);
@@ -3469,6 +4190,9 @@ function handleGracefulShutdown(signal) {
     console.log(`⚠️ ได้รับสัญญาณ ${signal} กำลังปิดเซิร์ฟเวอร์อย่างปลอดภัย (คงสถานะคิวใน Supabase ไว้กู้คืนอัตโนมัติ)...`);
     for (const [, queue] of userQueues.entries()) {
         queue.isRunning = false;
+    }
+    for (const [, job] of userAutoJoinJobs.entries()) {
+        job.isRunning = false;
     }
     setTimeout(() => process.exit(0), 1500);
 }
