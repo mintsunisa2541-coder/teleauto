@@ -1201,6 +1201,98 @@
             .lp-ticker-badge { padding: 0 10px; font-size: 10.5px; }
         }
 
+
+        /* ================= STARTER GROUPS & DASHBOARD LANG SELECT ================= */
+        .app-lang-select {
+            appearance: none;
+            background: var(--card-solid);
+            color: var(--text-main);
+            border: 1px solid var(--border-strong);
+            border-radius: 30px;
+            padding: 8px 12px;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+            outline: none;
+        }
+        .mobile-lang-select {
+            appearance: none;
+            background: var(--surface-sub);
+            color: var(--text-main);
+            border: 1px solid var(--border-strong);
+            border-radius: 10px;
+            padding: 6px 8px;
+            font-size: 11.5px;
+            font-weight: 700;
+            cursor: pointer;
+            outline: none;
+        }
+        .starter-live-box {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(147, 51, 234, 0.1) 100%);
+            border: 1.5px solid rgba(16, 185, 129, 0.38);
+            border-radius: 18px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+        .starter-cat-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+        .starter-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 13px 12px;
+            border-bottom: 1px solid var(--border-color);
+            gap: 10px;
+        }
+        .starter-row input[type="checkbox"] {
+            width: 19px;
+            height: 19px;
+            accent-color: #10b981;
+            flex-shrink: 0;
+        }
+        .starter-cat-badge {
+            display: inline-block;
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: var(--primary-light);
+            color: var(--primary);
+            margin-left: 6px;
+        }
+        .starter-bulk-box {
+            background: var(--surface-sub);
+            border: 1.5px dashed var(--border-strong);
+            border-radius: 16px;
+            padding: 16px;
+            margin-top: 22px;
+        }
+        .starter-bulk-textarea {
+            width: 100%;
+            min-height: 110px;
+            padding: 11px 13px;
+            border-radius: 12px;
+            border: 1.5px solid var(--border-strong);
+            background: var(--input-bg);
+            color: var(--text-main);
+            font-size: 13px;
+            font-family: monospace, 'Kanit', sans-serif;
+            outline: none;
+            resize: vertical;
+            margin: 8px 0 10px;
+        }
+        .starter-bulk-textarea:focus {
+            border-color: var(--primary);
+        }
+        @media (max-width: 820px) {
+            .desktop-only-nav { display: none !important; }
+            .btn-action-group .app-lang-select { display: none; }
+        }
+
         @media (max-width: 820px) {
             body { flex-direction: column; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
             .tutorial-layout { grid-template-columns: 1fr; gap: 14px; }
@@ -1421,7 +1513,7 @@
                         <span class="bento-pill gold">🎲 SMART ROTATION</span>
                         <h3 class="bento-title" style="margin-top: 10px;" data-i18n="b4_title">สุ่มสลับ 3–5 โพสต์เป๊ะ 100%</h3>
                         <p class="bento-desc" style="margin-top: 6px;" data-i18n="b4_desc">
-                            ดึงโพสต์จาก Saved Messages สุ่มสลับไม่ให้ข้อความซ้ำ รักษาตาราง ฟอนต์พิเศษ รูปภาพ และอิโมจิพรีเมียมครบถ้วน
+                            ดึงโพสต์และอัลบั้มหลายรูป (2–10 รูป) จาก Saved Messages สุ่มสลับไม่ให้ข้อความซ้ำ รักษาตาราง ฟอนต์พิเศษ และอิโมจิพรีเมียมครบถ้วน
                         </p>
                     </div>
                     <div class="bento-chip-list">
@@ -1641,8 +1733,16 @@
     <!-- 1. AUTH MODAL -->
     <div id="authOverlay" class="auth-overlay" onclick="if(event.target===this) closeAuthModal()">
         <div class="auth-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <button type="button" class="btn-theme-toggle" onclick="toggleTheme()" id="authThemeBtn">🌙 โหมดมืด</button>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <select id="authLangSelect" class="mobile-lang-select" onchange="setAppLanguage(this.value)" aria-label="Language">
+                        <option value="th">🌐 ไทย</option>
+                        <option value="en">🌐 EN</option>
+                        <option value="zh">🌐 中文</option>
+                        <option value="km">🌐 ខ្មែរ</option>
+                    </select>
+                    <button type="button" class="btn-theme-toggle" onclick="toggleTheme()" id="authThemeBtn">🌙 โหมดมืด</button>
+                </div>
                 <button type="button" class="auth-close-btn" onclick="closeAuthModal()" aria-label="ปิดหน้าต่าง">✕</button>
             </div>
             <div class="auth-logo">
@@ -1690,8 +1790,14 @@
             <span translate="no" style="font-weight: 700; font-size: 15.5px;">TeleAuto <span style="font-size: 10px; background: var(--primary-light); color: var(--primary); padding: 2px 6px; border-radius: 6px;">PRO</span></span>
         </div>
         <div style="display: flex; align-items: center; gap: 6px;">
+            <select id="appLangSelectMobile" class="mobile-lang-select" onchange="setAppLanguage(this.value)" aria-label="Language">
+                <option value="th">🇹🇭 ไทย</option>
+                <option value="en">🇺🇸 EN</option>
+                <option value="zh">🇨🇳 中文</option>
+                <option value="km">🇰🇭 ខ្មែរ</option>
+            </select>
             <button type="button" onclick="toggleTheme()" id="mobileThemeBtn" style="background: var(--surface-sub); border: 1px solid var(--border-strong); color: var(--text-main); padding: 6px 9px; border-radius: 10px; font-size: 12px; font-weight: 700;">🌙</button>
-            <button onclick="handleLogout()" style="background: var(--surface-sub); border: 1px solid var(--border-strong); padding: 6px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 600; color: var(--text-muted);">ออกระบบ</button>
+            <button onclick="handleLogout()" data-app-i18n="mobile_logout" style="background: var(--surface-sub); border: 1px solid var(--border-strong); padding: 6px 10px; border-radius: 10px; font-size: 11.5px; font-weight: 600; color: var(--text-muted);">ออกระบบ</button>
         </div>
     </div>
 
@@ -1710,50 +1816,54 @@
 
             <nav class="nav-list">
                 <button id="nav-dashboard" class="nav-item active" onclick="switchPage('dashboard')">
-                    <span class="nav-desktop-label">📊 แดชบอร์ดภาพรวม</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">📊</span>หน้าหลัก</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_dashboard">📊 แดชบอร์ดภาพรวม</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">📊</span><span data-app-i18n="mnav_dashboard">หน้าหลัก</span></span>
                 </button>
                 <button id="nav-tutorial" class="nav-item" onclick="switchPage('tutorial')">
-                    <span class="nav-desktop-label">🎬 วิดีโอสอนใช้งาน</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">🎬</span>สอนใช้</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_tutorial">🎬 วิดีโอสอนใช้งาน</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">🎬</span><span data-app-i18n="mnav_tutorial">สอนใช้</span></span>
                 </button>
                 <button id="nav-posts" class="nav-item" onclick="switchPage('posts')">
-                    <span class="nav-desktop-label">✍️ จัดการโพสต์</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">✍️</span>โพสต์</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_posts">✍️ จัดการโพสต์</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">✍️</span><span data-app-i18n="mnav_posts">โพสต์</span></span>
                 </button>
                 <button id="nav-accounts" class="nav-item" onclick="switchPage('accounts')">
-                    <span class="nav-desktop-label">👤 บัญชี Telegram ของฉัน</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">👤</span>บัญชี</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_accounts">👤 บัญชี Telegram ของฉัน</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">👤</span><span data-app-i18n="mnav_accounts">บัญชี</span></span>
                     <span id="sidebarAccountCount" class="badge-counter">0</span>
                 </button>
                 <button id="nav-groups" class="nav-item" onclick="switchPage('groups')">
-                    <span class="nav-desktop-label">📁 ล็อกกลุ่มของฉัน</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">📁</span>กลุ่ม</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_groups">📁 ล็อกกลุ่มของฉัน</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">📁</span><span data-app-i18n="mnav_groups">กลุ่ม</span></span>
                     <span id="sidebarGroupCount" class="badge-counter">0 กลุ่ม</span>
                 </button>
+                <button id="nav-starter" class="nav-item desktop-only-nav" onclick="switchPage('starter')">
+                    <span class="nav-desktop-label" data-app-i18n="nav_starter">🌐 คลังกลุ่มเริ่มต้น</span>
+                    <span id="sidebarStarterCount" class="badge-counter">0</span>
+                </button>
                 <button id="nav-queue" class="nav-item" onclick="switchPage('queue')">
-                    <span class="nav-desktop-label">⚡ สถานะคิวการส่งสด</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">⚡</span>คิวสด</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_queue">⚡ สถานะคิวการส่งสด</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">⚡</span><span data-app-i18n="mnav_queue">คิวสด</span></span>
                 </button>
                 <button id="nav-pricing" class="nav-item" onclick="switchPage('pricing')">
-                    <span class="nav-desktop-label">💎 แพ็กเกจราคา & ต่ออายุ</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">💎</span>แพ็กเกจ</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_pricing">💎 แพ็กเกจราคา & ต่ออายุ</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">💎</span><span data-app-i18n="mnav_pricing">แพ็กเกจ</span></span>
                 </button>
                 <button id="nav-password" class="nav-item" onclick="switchPage('password')">
-                    <span class="nav-desktop-label">🔐 เปลี่ยนรหัสผ่าน</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">🔐</span>รหัสผ่าน</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_password">🔐 เปลี่ยนรหัสผ่าน</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">🔐</span><span data-app-i18n="mnav_password">รหัสผ่าน</span></span>
                 </button>
                 <button id="nav-admin" class="nav-item" onclick="switchPage('admin')" style="display: none; border: 1px dashed #c084fc; color: var(--primary);">
-                    <span class="nav-desktop-label">👑 จัดการสมาชิก (Admin)</span>
-                    <span class="nav-mobile-label"><span class="nav-mobile-icon">👑</span>แอดมิน</span>
+                    <span class="nav-desktop-label" data-app-i18n="nav_admin">👑 จัดการสมาชิก (Admin)</span>
+                    <span class="nav-mobile-label"><span class="nav-mobile-icon">👑</span><span data-app-i18n="mnav_admin">แอดมิน</span></span>
                 </button>
             </nav>
         </div>
 
         <div class="sidebar-bottom">
-            <div style="font-size: 12px; color: var(--text-muted);">ระบบสุ่มหน่วงเวลา</div>
+            <div style="font-size: 12px; color: var(--text-muted);" data-app-i18n="sidebar_delay_lbl">ระบบสุ่มหน่วงเวลา</div>
             <div translate="no" id="sidebarDelayPill" class="delay-pill">● 50–125s + พักเบรก</div>
-            <p style="font-size: 10px; color: var(--text-muted); margin-top: 8px;">โหมดป้องกันสแปมและบัญชีแบน</p>
+            <p style="font-size: 10px; color: var(--text-muted); margin-top: 8px;" data-app-i18n="sidebar_delay_sub">โหมดป้องกันสแปมและบัญชีแบน</p>
         </div>
     </aside>
 
@@ -1803,10 +1913,16 @@
             </div>
 
             <div class="btn-action-group">
+                <select id="appLangSelectDesktop" class="app-lang-select" onchange="setAppLanguage(this.value)" aria-label="Language">
+                    <option value="th">🌐 ไทย</option>
+                    <option value="en">🌐 EN</option>
+                    <option value="zh">🌐 中文</option>
+                    <option value="km">🌐 ខ្មែរ</option>
+                </select>
                 <button type="button" onclick="toggleTheme()" id="desktopThemeBtn" class="btn-theme-toggle">🌙 โหมดมืด</button>
-                <button translate="no" onclick="stopQueue()" class="btn-stop">■ STOP</button>
-                <button translate="no" onclick="runQueue()" class="btn-run">▶ RUN ยิงโพสต์</button>
-                <button onclick="handleLogout()" class="btn-logout">ออกจากระบบ</button>
+                <button translate="no" onclick="stopQueue()" class="btn-stop" data-app-i18n="btn_stop">■ STOP</button>
+                <button translate="no" onclick="runQueue()" class="btn-run" data-app-i18n="btn_run">▶ RUN ยิงโพสต์</button>
+                <button onclick="handleLogout()" class="btn-logout" data-app-i18n="btn_logout">ออกจากระบบ</button>
             </div>
         </header>
 
@@ -1829,64 +1945,65 @@
         <!-- กล่องตั้งค่า Smart Anti-Ban V2: Human-Like Stealth + Auto-Loop -->
         <div id="autoLoopControlBox" class="autoloop-card">
             <div class="autoloop-info">
-                <div class="autoloop-badge">🥷 HUMAN STEALTH V2 • เนียนเหมือนคนโพสต์จริง</div>
-                <div style="font-size: 14.5px; font-weight: 700;">สุ่มเวลาระฆังคว่ำ + จำลองพิมพ์ก่อนส่ง + พักเบรกเซฟบัญชีอัตโนมัติ</div>
-                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
-                    บอทจะสุ่มสลับโพสต์ สลับลำดับกลุ่ม แสดงสถานะกำลังพิมพ์ก่อนส่ง พักเบรกทุก 5–14 กลุ่ม และคูลดาวน์แก้ FloodWait อัตโนมัติ
+                <div class="autoloop-badge" data-app-i18n="stealth_badge">🥷 HUMAN STEALTH V2 • เนียนเหมือนคนโพสต์จริง</div>
+                <div style="font-size: 14.5px; font-weight: 700;" data-app-i18n="stealth_title">สุ่มเวลาระฆังคว่ำ + จำลองพิมพ์ก่อนส่ง + พักเบรกเซฟบัญชีอัตโนมัติ</div>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;" data-app-i18n="stealth_desc">
+                    บอทจะสุ่มสลับโพสต์/อัลบั้มหลายรูป สลับลำดับกลุ่ม แสดงสถานะกำลังพิมพ์ก่อนส่ง พักเบรกทุก 5–14 กลุ่ม และคูลดาวน์แก้ FloodWait อัตโนมัติ
                 </div>
             </div>
             <div class="autoloop-controls">
                 <select id="humanModeSelect" class="autoloop-select" onchange="onStealthConfigChange()">
-                    <option value="stealth">🥷 เนียนพิเศษ • แนะนำ (50–125 วิ + พักเบรก)</option>
-                    <option value="balanced">⚡ สมดุล (40–95 วิ + พักเบรก)</option>
-                    <option value="ultra_safe">🛡️ เซฟบัญชีใหม่ (80–170 วิ + พักเบรกถี่)</option>
+                    <option value="stealth" data-app-i18n="mode_stealth">🥷 เนียนพิเศษ • แนะนำ (50–125 วิ + พักเบรก)</option>
+                    <option value="balanced" data-app-i18n="mode_balanced">⚡ สมดุล (40–95 วิ + พักเบรก)</option>
+                    <option value="ultra_safe" data-app-i18n="mode_ultra">🛡️ เซฟบัญชีใหม่ (80–170 วิ + พักเบรกถี่)</option>
                 </select>
                 <select id="postRotateSelect" class="autoloop-select" onchange="onPostRotateChange(this.value)">
-                    <option value="1">📌 ใช้โพสต์ล่าสุด 1 โพสต์</option>
-                    <option value="3">🎲 สุ่มสลับ 3 โพสต์ล่าสุด</option>
-                    <option value="5">🎲 สุ่มสลับ 5 โพสต์ล่าสุด</option>
+                    <option value="1" data-app-i18n="rot_1">📌 ใช้โพสต์/อัลบั้มล่าสุด 1 ชุด</option>
+                    <option value="3" data-app-i18n="rot_3">🎲 สุ่มสลับ 3 โพสต์/อัลบั้มล่าสุด</option>
+                    <option value="5" data-app-i18n="rot_5">🎲 สุ่มสลับ 5 โพสต์/อัลบั้มล่าสุด</option>
                 </select>
                 <select id="autoLoopSelect" class="autoloop-select" onchange="onAutoLoopChange(this.value)">
-                    <option value="0">⏹ ยิงรอบเดียว (ปิดวนลูป)</option>
-                    <option value="1">🔁 วนยิงซ้ำทุก ~1 ชม. (สุ่มเวลา)</option>
-                    <option value="2">🔁 วนยิงซ้ำทุก ~2 ชม. (สุ่มเวลา)</option>
-                    <option value="3">🔁 วนยิงซ้ำทุก ~3 ชม. (สุ่มเวลา)</option>
-                    <option value="4">🔁 วนยิงซ้ำทุก ~4 ชม. (สุ่มเวลา)</option>
-                    <option value="6">🔁 วนยิงซ้ำทุก ~6 ชม. (สุ่มเวลา)</option>
+                    <option value="0" data-app-i18n="loop_0">⏹ ยิงรอบเดียว (ปิดวนลูป)</option>
+                    <option value="1" data-app-i18n="loop_1">🔁 วนยิงซ้ำทุก ~1 ชม. (สุ่มเวลา)</option>
+                    <option value="2" data-app-i18n="loop_2">🔁 วนยิงซ้ำทุก ~2 ชม. (สุ่มเวลา)</option>
+                    <option value="3" data-app-i18n="loop_3">🔁 วนยิงซ้ำทุก ~3 ชม. (สุ่มเวลา)</option>
+                    <option value="4" data-app-i18n="loop_4">🔁 วนยิงซ้ำทุก ~4 ชม. (สุ่มเวลา)</option>
+                    <option value="6" data-app-i18n="loop_6">🔁 วนยิงซ้ำทุก ~6 ชม. (สุ่มเวลา)</option>
                 </select>
-                <div id="autoLoopStatusPill" class="autoloop-status-pill">สถานะ: ปิดวนลูป</div>
+                <div id="autoLoopStatusPill" class="autoloop-status-pill" data-app-i18n="loop_status_off">สถานะ: ปิดวนลูป</div>
             </div>
             <div class="stealth-toggles-row">
                 <label class="stealth-toggle-chip">
                     <input type="checkbox" id="hideForwardToggle" checked onchange="onStealthConfigChange()">
-                    <span>✨ ซ่อนป้าย Forward (ดูเหมือนโพสต์เอง)</span>
+                    <span data-app-i18n="tog_hide_fwd">✨ ซ่อนป้าย Forward (ดูเหมือนโพสต์เอง)</span>
                 </label>
                 <label class="stealth-toggle-chip">
                     <input type="checkbox" id="shuffleGroupsToggle" checked onchange="onStealthConfigChange()">
-                    <span>🔀 สุ่มสลับลำดับกลุ่มทุกรอบ</span>
+                    <span data-app-i18n="tog_shuffle">🔀 สุ่มสลับลำดับกลุ่มทุกรอบ</span>
                 </label>
                 <label class="stealth-toggle-chip">
                     <input type="checkbox" id="quietHoursToggle" onchange="onStealthConfigChange()">
-                    <span>🌙 พักช่วงดึกอัตโนมัติ (01:00–07:00 น.)</span>
+                    <span data-app-i18n="tog_quiet">🌙 พักช่วงดึกอัตโนมัติ (01:00–07:00 น.)</span>
                 </label>
                 <label class="stealth-toggle-chip">
                     <input type="checkbox" id="autoSkipBadGroupsToggle" checked onchange="onStealthConfigChange()">
-                    <span>🧹 ติ๊กกลุ่มส่งไม่ได้ออกอัตโนมัติ</span>
+                    <span data-app-i18n="tog_autoskip">🧹 ติ๊กกลุ่มส่งไม่ได้ออกอัตโนมัติ</span>
                 </label>
             </div>
         </div>
 
         <!-- PROMO CTA BANNER -->
         <section id="sec-banner" class="promo-banner">
-            <div class="banner-pill">👑 EXCLUSIVE TRIAL — รอแอดมินอนุมัติสิทธิ์</div>
-            <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 8px;">ทดลองใช้ฟรี 1 วัน (24 ชม.)! สมัครแล้วรอแอดมินอนุมัติสิทธิ์ใช้งาน</h2>
-            <p style="font-size: 13px; opacity: 0.95; max-width: 580px; line-height: 1.6;">
-                ระบบบอทยิงโพสต์เข้ากลุ่มอัตโนมัติบนคลาวด์ 24 ชม. สุ่มสลับ 3–5 โพสต์จาก Saved Messages พร้อมตารางและอิโมจิพรีเมียมครบ 100% + สุ่มหน่วงเวลา 35–85 วิ
+            <div class="banner-pill" data-app-i18n="banner_pill">👑 TELEAUTO PRO • CLOUD AUTO-POST & STARTER GROUPS</div>
+            <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 8px;" data-app-i18n="banner_title">ทดลองใช้ฟรี 1 วัน (24 ชม.) • รองรับอัลบั้มหลายรูป + คลังกลุ่มเริ่มต้น</h2>
+            <p style="font-size: 13px; opacity: 0.95; max-width: 580px; line-height: 1.6;" data-app-i18n="banner_desc">
+                บอทยิงโพสต์เข้ากลุ่มอัตโนมัติบนคลาวด์ 24 ชม. สุ่มสลับ 3–5 โพสต์หรืออัลบั้มหลายรูปจาก Saved Messages พร้อมระบบทยอยเข้ากลุ่มอัตโนมัติและกันแบน Human Stealth V2
             </p>
             <div class="badge-tags">
-                <button type="button" onclick="openSellerTelegram('ขออนุมัติสิทธิ์ทดลองใช้ฟรี 1 วัน (24 ชม.)')" class="banner-cta-btn">💬 ติดต่อผู้ดูแล @huimin168 (ขออนุมัติฟรี 1 วัน)</button>
-                <button onclick="switchPage('tutorial')" class="banner-cta-btn" style="background: #fef08a; color: #854d0e;">🎬 ดูวิดีโอสอนใช้งาน 4 ขั้นตอน</button>
-                <button onclick="switchPage('pricing')" class="banner-cta-btn" style="background: rgba(255,255,255,0.22); color: #ffffff; backdrop-filter: blur(6px);">💎 ดูแพ็กเกจราคาทั้งหมด</button>
+                <button type="button" onclick="switchPage('starter')" class="banner-cta-btn" style="background: #10b981; color: #ffffff;" data-app-i18n="banner_btn_starter">🌐 คลังกลุ่มเริ่มต้น + เข้ากลุ่มอัตโนมัติ</button>
+                <button onclick="switchPage('tutorial')" class="banner-cta-btn" style="background: #fef08a; color: #854d0e;" data-app-i18n="banner_btn_tut">🎬 ดูวิดีโอสอนใช้งาน 4 ขั้นตอน</button>
+                <button onclick="switchPage('pricing')" class="banner-cta-btn" style="background: rgba(255,255,255,0.22); color: #ffffff; backdrop-filter: blur(6px);" data-app-i18n="banner_btn_price">💎 ดูแพ็กเกจราคาทั้งหมด</button>
+                <button type="button" onclick="openSellerTelegram('ขออนุมัติสิทธิ์ / สอบถามแพ็กเกจ')" class="banner-cta-btn" data-app-i18n="banner_btn_admin">💬 ติดต่อผู้ดูแล @huimin168</button>
             </div>
             <div class="banner-gift">
                 <div>👑</div>
@@ -1898,8 +2015,8 @@
         <section id="sec-tutorial" class="content-card" style="display: none;">
             <div class="card-header" style="margin-bottom: 14px;">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">🎬 สอนใช้งานไวใน 4 ขั้นตอน</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">ดูภาพตัวอย่างแล้วกดปุ่มลัดไปทำตามได้ทันที ไม่ต้องอ่านยาว</p>
+                    <h3 style="font-size: 18px; font-weight: 700;" data-app-i18n="tut_heading">🎬 สอนใช้งานไวใน 4 ขั้นตอน</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="tut_sub">ดูภาพตัวอย่างแล้วกดปุ่มลัดไปทำตามได้ทันที ไม่ต้องอ่านยาว</p>
                 </div>
                 <button type="button" onclick="restartTutorialAuto()" class="btn-primary">▶ เล่นตั้งแต่ขั้นที่ 1</button>
             </div>
@@ -2054,14 +2171,34 @@
                     </tbody>
                 </table>
             </div>
+
+            <!-- ADMIN: จัดการคลังกลุ่มเริ่มต้น (Bulk Import) -->
+            <div class="starter-bulk-box">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                    <div>
+                        <h4 style="font-size: 15px; font-weight: 800;">🌐 จัดการคลังกลุ่มเริ่มต้น (Admin Bulk Import)</h4>
+                        <p style="font-size: 11.5px; color: var(--text-muted);">วางลิงก์กลุ่ม Telegram บรรทัดละ 1 กลุ่ม (รองรับ <code>ชื่อกลุ่ม | https://t.me/xxx | หมวดหมู่ | 12K</code> หรือวางเฉพาะ <code>https://t.me/xxx</code> / <code>@username</code> ได้เลย)</p>
+                    </div>
+                    <span id="adminStarterTotalBadge" class="selected-pill">คลังกลุ่ม: 0 กลุ่ม</span>
+                </div>
+                <textarea id="adminStarterBulkInput" class="starter-bulk-textarea" placeholder="ตลาดนัดแม่ค้าออนไลน์ | https://t.me/examplegroup1 | ซื้อขาย | 45K&#10;https://t.me/+AbCdEfGhIjKl&#10;@mypublicgroup"></textarea>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+                    <input type="text" id="adminStarterDefaultCat" class="group-search-box" style="max-width: 220px;" placeholder="หมวดหมู่เริ่มต้น (เช่น ซื้อขาย)" value="ทั่วไป">
+                    <button type="button" onclick="adminAddStarterGroups()" id="btnAdminAddStarter" class="btn-primary">➕ เพิ่มเข้าคลังกลุ่มเริ่มต้น</button>
+                    <button type="button" onclick="loadAdminStarterGroups()" class="tool-btn">🔄 โหลดคลังกลุ่ม</button>
+                </div>
+                <div id="adminStarterListBox" style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--card-solid);">
+                    <div style="text-align: center; padding: 14px; font-size: 12px; color: var(--text-muted);">ยังไม่มีกลุ่มในคลังเริ่มต้น</div>
+                </div>
+            </div>
         </section>
 
         <!-- SECTION: แพ็กเกจราคา -->
         <section id="sec-pricing" class="content-card" style="display: none;">
             <div class="card-header">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">💎 แพ็กเกจเช่าใช้งาน TeleAuto PRO</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">กดเลือกแพ็กเกจที่ต้องการ ระบบจะเด้งเข้าห้องแชท Telegram ของผู้ดูแล (@huimin168) ให้อัตโนมัติครับ</p>
+                    <h3 style="font-size: 18px; font-weight: 700;" data-app-i18n="pricing_title">💎 แพ็กเกจเช่าใช้งาน TeleAuto PRO</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="pricing_sub">กดเลือกแพ็กเกจที่ต้องการ ระบบจะเด้งเข้าห้องแชท Telegram ของผู้ดูแล (@huimin168) ให้อัตโนมัติครับ</p>
                 </div>
             </div>
 
@@ -2118,8 +2255,8 @@
         <section id="sec-password" class="content-card" style="display: none;">
             <div class="card-header">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">🔐 เปลี่ยนรหัสผ่านเข้าใช้งาน</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">ตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (อย่างน้อย 6 ตัวอักษร)</p>
+                    <h3 style="font-size: 18px; font-weight: 700;" data-app-i18n="pass_title">🔐 เปลี่ยนรหัสผ่านเข้าใช้งาน</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="pass_sub">ตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (อย่างน้อย 6 ตัวอักษร)</p>
                 </div>
             </div>
 
@@ -2132,7 +2269,7 @@
                     <label class="input-label">ยืนยันรหัสผ่านใหม่อีกครั้ง</label>
                     <input type="password" id="confirmOwnPassword" class="input-control" placeholder="กรอกรหัสผ่านใหม่อีกครั้ง" required>
                 </div>
-                <button type="submit" id="btnChangeOwnPass" class="btn-submit">💾 บันทึกรหัสผ่านใหม่</button>
+                <button type="submit" id="btnChangeOwnPass" class="btn-submit" data-app-i18n="pass_btn_save">💾 บันทึกรหัสผ่านใหม่</button>
             </form>
         </section>
 
@@ -2140,16 +2277,16 @@
         <section id="sec-posts" class="content-card" style="display: none;">
             <div class="card-header">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">✍️ จัดการโพสต์ต้นฉบับ (Saved Messages)</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">ระบบจะดึงโพสต์ล่าสุดตามโหมดที่เลือก (1, 3 หรือ 5 โพสต์ล่าสุด) มาแสดงพรีวิว</p>
+                    <h3 style="font-size: 18px; font-weight: 700;" data-app-i18n="posts_title">✍️ จัดการโพสต์ & อัลบั้มหลายรูป (Saved Messages)</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="posts_sub">ระบบจะดึงโพสต์หรืออัลบั้มล่าสุดตามโหมดที่เลือก (1, 3 หรือ 5 ชุดล่าสุด) มาแสดงพรีวิว</p>
                 </div>
-                <button onclick="loadSavedMessagePreview()" class="btn-primary">🔄 ดึงพรีวิวโพสต์ล่าสุด</button>
+                <button onclick="loadSavedMessagePreview()" class="btn-primary" data-app-i18n="posts_btn_refresh">🔄 ดึงพรีวิวโพสต์ล่าสุด</button>
             </div>
-            <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); color: #10b981; padding: 10px 14px; border-radius: 12px; font-size: 12px; margin-bottom: 12px; font-weight: 600;">
-                ✅ ระบบจะส่งโพสต์จาก Saved Messages เข้ากลุ่มโดยรักษาตาราง ฟอนต์พิเศษ และอิโมจิพรีเมียมครบถ้วน 100%
+            <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); color: #10b981; padding: 10px 14px; border-radius: 12px; font-size: 12px; margin-bottom: 12px; font-weight: 600;" data-app-i18n="posts_album_notice">
+                🖼️ รองรับโพสต์อัลบั้มหลายรูป/วิดีโอ (2–10 ไฟล์) จาก Saved Messages ส่งเข้ากลุ่มครบทั้งอัลบั้ม พร้อมตาราง ฟอนต์พิเศษ และอิโมจิพรีเมียม 100%
             </div>
-            <div id="savedMsgBox" class="saved-msg-preview-box">
-                กดปุ่ม "🔄 ดึงพรีวิวโพสต์ล่าสุด" เพื่อตรวจสอบข้อความที่จะส่ง
+            <div id="savedMsgBox" class="saved-msg-preview-box" data-app-i18n="posts_placeholder">
+                กดปุ่ม "🔄 ดึงพรีวิวโพสต์ล่าสุด" เพื่อตรวจสอบข้อความและอัลบั้มที่จะส่ง
             </div>
         </section>
 
@@ -2157,10 +2294,10 @@
         <section id="sec-accounts" class="content-card">
             <div class="card-header">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">บัญชี Telegram ของคุณ</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">จัดการและเชื่อมต่อบัญชี Telegram เพื่อใช้ส่งโพสต์อัตโนมัติ</p>
+                    <h3 style="font-size: 18px; font-weight: 700;" data-app-i18n="acc_title">บัญชี Telegram ของคุณ</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="acc_sub">จัดการและเชื่อมต่อบัญชี Telegram เพื่อใช้ส่งโพสต์อัตโนมัติ</p>
                 </div>
-                <button onclick="openTelegramModal()" class="btn-primary">+ เชื่อมต่อบัญชี Telegram ใหม่</button>
+                <button onclick="openTelegramModal()" class="btn-primary" data-app-i18n="acc_btn_add">+ เชื่อมต่อบัญชี Telegram ใหม่</button>
             </div>
 
             <div id="accountsList">
@@ -2175,17 +2312,19 @@
             <div class="card-header">
                 <div>
                     <h3 style="font-size: 18px; font-weight: 700;">
-                        รายชื่อกลุ่มที่พร้อมยิงโพสต์
+                        <span data-app-i18n="grp_title">รายชื่อกลุ่มที่พร้อมยิงโพสต์</span>
                         <span id="selectedCountPill" class="selected-pill">เลือกไว้ 0 / 0 กลุ่ม</span>
                     </h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">ระบบจะยิงโพสต์เฉพาะกลุ่มที่มีเครื่องหมายติ๊กถูกสีฟ้าเท่านั้น</p>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="grp_sub">ระบบจะยิงโพสต์เฉพาะกลุ่มที่มีเครื่องหมายติ๊กถูกสีฟ้าเท่านั้น</p>
+                    <div id="groupsActiveAccountBadge" style="display: none; margin-top: 6px; font-size: 11.5px; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); padding: 4px 10px; border-radius: 999px; width: fit-content;"></div>
                 </div>
                 <div class="group-toolbar">
-                    <input type="search" id="groupSearchInput" class="group-search-box" autocomplete="off" oninput="filterGroups()" placeholder="🔍 ค้นหาชื่อกลุ่ม...">
-                    <button onclick="syncTelegramGroups()" class="tool-btn">🔄 ดึงกลุ่มจาก Telegram</button>
-                    <button onclick="toggleAllGroups(true)" class="tool-btn">เลือกทั้งหมด</button>
-                    <button onclick="toggleAllGroups(false)" class="tool-btn">ยกเลิกทั้งหมด</button>
-                    <button onclick="uncheckFailedGroups()" id="btnGroupsUncheckFailed" class="tool-btn" style="color: #e11d48; border-color: rgba(225, 29, 72, 0.4);">🧹 ติ๊กกลุ่มส่งไม่ได้ออก</button>
+                    <input type="search" id="groupSearchInput" class="group-search-box" autocomplete="off" oninput="filterGroups()" placeholder="🔍 ค้นหาชื่อกลุ่ม..." data-app-i18n-ph="grp_search_ph">
+                    <button onclick="syncTelegramGroups()" class="tool-btn" data-app-i18n="grp_btn_sync">🔄 ดึงกลุ่มจาก Telegram</button>
+                    <button onclick="switchPage('starter')" class="tool-btn" style="background: linear-gradient(135deg, rgba(16,185,129,0.16), rgba(147,51,234,0.14)); border-color: rgba(16,185,129,0.45); color: #059669;" data-app-i18n="grp_btn_starter">🌐 คลังกลุ่มเริ่มต้น + เข้ากลุ่มอัตโนมัติ</button>
+                    <button onclick="toggleAllGroups(true)" class="tool-btn" data-app-i18n="grp_btn_all">เลือกทั้งหมด</button>
+                    <button onclick="toggleAllGroups(false)" class="tool-btn" data-app-i18n="grp_btn_none">ยกเลิกทั้งหมด</button>
+                    <button onclick="uncheckFailedGroups()" id="btnGroupsUncheckFailed" class="tool-btn" style="color: #e11d48; border-color: rgba(225, 29, 72, 0.4);" data-app-i18n="grp_btn_clean">🧹 ติ๊กกลุ่มส่งไม่ได้ออก</button>
                 </div>
             </div>
 
@@ -2196,35 +2335,107 @@
             </div>
         </section>
 
+
+        <!-- SECTION: คลังกลุ่มเริ่มต้น + ระบบทยอยเข้ากลุ่มอัตโนมัติ (Safe Auto-Join) -->
+        <section id="sec-starter" class="content-card" style="display: none;">
+            <div class="card-header">
+                <div>
+                    <h3 style="font-size: 18px; font-weight: 700;">
+                        <span data-app-i18n="starter_title">🌐 คลังกลุ่มเริ่มต้น + ทยอยเข้ากลุ่มอัตโนมัติ</span>
+                        <span id="starterSelectedPill" class="selected-pill">เลือกไว้ 0 / 0 กลุ่ม</span>
+                    </h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="starter_sub">เลือกกลุ่มสาธารณะจากคลัง แล้วให้บอททยอยกดเข้ากลุ่มแบบสุ่มเวลาเซฟบัญชี ปิดหน้าจอมือถือได้เลย</p>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" onclick="loadStarterGroups()" class="tool-btn" data-app-i18n="starter_btn_refresh">🔄 รีเฟรชคลังกลุ่ม</button>
+                    <button type="button" onclick="startStarterAutoJoin()" id="btnStartAutoJoin" class="btn-primary" style="background: linear-gradient(135deg, #10b981, #059669);" data-app-i18n="starter_btn_join">🚀 เริ่มทยอยเข้ากลุ่มที่เลือก</button>
+                    <button type="button" onclick="stopStarterAutoJoin()" id="btnStopAutoJoin" class="btn-reset-queue" style="display: none;" data-app-i18n="starter_btn_stop">■ หยุดทยอยเข้ากลุ่ม</button>
+                </div>
+            </div>
+
+            <!-- กล่องสถานะระบบทยอยเข้ากลุ่มสด -->
+            <div id="starterLiveStatusBox" class="starter-live-box" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                    <strong style="font-size: 14px;" data-app-i18n="starter_live_title">⚡ สถานะการทยอยเข้ากลุ่มอัตโนมัติ (Safe Auto-Join)</strong>
+                    <span id="ajDelayBadge" class="status-badge-ok" style="font-size: 12px;">0s</span>
+                </div>
+                <div class="stat-grid" style="margin-bottom: 10px;">
+                    <div class="stat-box">
+                        <div style="font-size: 11px; color: var(--text-muted);" data-app-i18n="aj_joined">เข้าใหม่สำเร็จ</div>
+                        <div id="ajJoined" style="font-size: 20px; font-weight: 800; color: #10b981;">0</div>
+                    </div>
+                    <div class="stat-box">
+                        <div style="font-size: 11px; color: var(--text-muted);" data-app-i18n="aj_already">อยู่ในกลุ่มแล้ว</div>
+                        <div id="ajAlready" style="font-size: 20px; font-weight: 800; color: #0ea5e9;">0</div>
+                    </div>
+                    <div class="stat-box">
+                        <div style="font-size: 11px; color: var(--text-muted);" data-app-i18n="aj_failed">เข้าไม่สำเร็จ</div>
+                        <div id="ajFailed" style="font-size: 20px; font-weight: 800; color: #ef4444;">0</div>
+                    </div>
+                    <div class="stat-box">
+                        <div style="font-size: 11px; color: var(--text-muted);" data-app-i18n="aj_remain">คงเหลือ</div>
+                        <div id="ajRemain" style="font-size: 20px; font-weight: 800; color: var(--primary);">0 / 0</div>
+                    </div>
+                </div>
+                <div style="font-size: 12.5px;">
+                    <strong data-app-i18n="queue_current_label">สถานะปัจจุบัน:</strong> <span id="ajCurrentGroup" style="color: var(--primary);">-</span>
+                </div>
+            </div>
+
+            <!-- แถบตั้งค่าความเร็ว & ตัวกรอง -->
+            <div class="group-toolbar" style="margin-bottom: 12px;">
+                <input type="search" id="starterSearchInput" class="group-search-box" autocomplete="off" oninput="filterStarterGroups()" placeholder="🔍 ค้นหาชื่อกลุ่มหรือหมวดหมู่..." data-app-i18n-ph="starter_search_ph">
+                <select id="starterSpeedSelect" class="autoloop-select" style="padding: 8px 12px; font-size: 12.5px;">
+                    <option value="safe" data-app-i18n="aj_speed_safe">🛡️ ปกติปลอดภัย (45–95 วิ + พักเบรก)</option>
+                    <option value="ultra_safe" data-app-i18n="aj_speed_ultra">🐢 บัญชีใหม่เซฟสุด (75–150 วิ + พักถี่)</option>
+                </select>
+                <button type="button" onclick="toggleAllStarterGroups(true)" class="tool-btn" data-app-i18n="grp_btn_all">เลือกทั้งหมด</button>
+                <button type="button" onclick="toggleAllStarterGroups(false)" class="tool-btn" data-app-i18n="grp_btn_none">ยกเลิกทั้งหมด</button>
+            </div>
+
+            <div style="margin-bottom: 12px;">
+                <label class="stealth-toggle-chip">
+                    <input type="checkbox" id="starterAutoSelectToggle" checked>
+                    <span data-app-i18n="aj_autoselect">☑️ ติ๊กเลือกกลุ่มที่เข้าใหม่เข้ารายการยิงโพสต์อัตโนมัติ</span>
+                </label>
+            </div>
+
+            <div id="starterCategoryRow" class="starter-cat-row"></div>
+
+            <div id="starterGroupsList" style="max-height: 430px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 14px;">
+                <div class="empty-dashed-box" data-app-i18n="starter_loading">กำลังโหลดคลังกลุ่มเริ่มต้น...</div>
+            </div>
+        </section>
+
         <!-- SECTION: สถานะคิวการส่งสด และประวัติย้อนหลัง -->
         <section id="sec-queue" class="content-card" style="display: none;">
             <div class="card-header">
                 <div>
-                    <h3 style="font-size: 18px; font-weight: 700;">⚡ สถานะคิวการส่งสด (Live Queue & Auto-Loop)</h3>
-                    <p style="font-size: 12px; color: var(--text-muted);">ระบบจะสุ่มสลับโพสต์และสุ่มเวลาพักอัตโนมัติในแต่ละรอบ</p>
+                    <h3 style="font-size: 18px; font-weight: 700;" data-app-i18n="queue_title">⚡ สถานะคิวการส่งสด (Live Queue & Auto-Loop)</h3>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="queue_sub">ระบบจะสุ่มสลับโพสต์/อัลบั้มและสุ่มเวลาพักอัตโนมัติในแต่ละรอบ</p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; width: 100%; justify-content: flex-end;">
                     <button onclick="uncheckFailedGroups()" id="btnQueueUncheckFailed" class="btn-uncheck-failed">🧹 ติ๊กกลุ่มส่งไม่ได้ออก</button>
-                    <button onclick="resetQueueProgress()" class="btn-reset-queue">🔄 รีเซ็ตคิวเริ่มนับ 1 ใหม่</button>
-                    <button onclick="refreshQueueAndLogs()" class="btn-primary">🔄 รีเฟรชข้อมูล</button>
+                    <button onclick="resetQueueProgress()" class="btn-reset-queue" data-app-i18n="q_btn_reset">🔄 รีเซ็ตคิวเริ่มนับ 1 ใหม่</button>
+                    <button onclick="refreshQueueAndLogs()" class="btn-primary" data-app-i18n="q_btn_refresh">🔄 รีเฟรชข้อมูล</button>
                 </div>
             </div>
 
             <div class="stat-grid">
                 <div class="stat-box">
-                    <div style="font-size: 12px; color: var(--text-muted);">ส่งสำเร็จรอบนี้</div>
+                    <div style="font-size: 12px; color: var(--text-muted);" data-app-i18n="q_stat_sent">ส่งสำเร็จรอบนี้</div>
                     <div id="statSent" style="font-size: 24px; font-weight: 800; color: #10b981; margin-top: 4px;">0</div>
                 </div>
                 <div class="stat-box">
-                    <div style="font-size: 12px; color: var(--text-muted);">ส่งไม่สำเร็จ</div>
+                    <div style="font-size: 12px; color: var(--text-muted);" data-app-i18n="q_stat_failed">ส่งไม่สำเร็จ</div>
                     <div id="statFailed" style="font-size: 24px; font-weight: 800; color: #ef4444; margin-top: 4px;">0</div>
                 </div>
                 <div class="stat-box">
-                    <div style="font-size: 12px; color: var(--text-muted);">คงเหลือในคิว</div>
+                    <div style="font-size: 12px; color: var(--text-muted);" data-app-i18n="q_stat_remain">คงเหลือในคิว</div>
                     <div id="statRemaining" style="font-size: 24px; font-weight: 800; color: var(--primary); margin-top: 4px;">0 / 0</div>
                 </div>
                 <div class="stat-box">
-                    <div style="font-size: 12px; color: var(--text-muted);">นับถอยหลัง / รอบถัดไป</div>
+                    <div style="font-size: 12px; color: var(--text-muted);" data-app-i18n="q_stat_delay">นับถอยหลัง / รอบถัดไป</div>
                     <div id="statDelay" style="font-size: 22px; font-weight: 800; color: #f59e0b; margin-top: 4px;">0s</div>
                 </div>
             </div>
@@ -2245,7 +2456,7 @@
                 <button type="button" onclick="uncheckFailedGroups()" class="btn-uncheck-failed">🧹 ติ๊กกลุ่มเหล่านี้ออกทั้งหมด</button>
             </div>
 
-            <h4 style="font-size: 15px; font-weight: 700; margin-bottom: 8px;">📜 ประวัติการส่งย้อนหลัง (50 รายการล่าสุด)</h4>
+            <h4 style="font-size: 15px; font-weight: 700; margin-bottom: 8px;" data-app-i18n="q_logs_title">📜 ประวัติการส่งย้อนหลัง (50 รายการล่าสุด)</h4>
             <div class="table-scroll-wrap" style="max-height: 350px; overflow-y: auto;">
                 <table class="log-table">
                     <thead>
@@ -2901,7 +3112,7 @@
             const activeBtn = document.getElementById(`nav-${page}`);
             if (activeBtn) activeBtn.classList.add('active');
 
-            ['sec-hero-banner', 'sec-banner', 'sec-tutorial', 'sec-posts', 'sec-accounts', 'sec-groups', 'sec-queue', 'sec-pricing', 'sec-password', 'sec-admin'].forEach(id => {
+            ['sec-hero-banner', 'sec-banner', 'sec-tutorial', 'sec-posts', 'sec-accounts', 'sec-groups', 'sec-starter', 'sec-queue', 'sec-pricing', 'sec-password', 'sec-admin'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.style.display = 'none';
             });
@@ -2921,6 +3132,9 @@
                 document.getElementById('sec-accounts').style.display = 'block';
             } else if (page === 'groups') {
                 document.getElementById('sec-groups').style.display = 'block';
+            } else if (page === 'starter') {
+                document.getElementById('sec-starter').style.display = 'block';
+                loadStarterGroups();
             } else if (page === 'queue') {
                 document.getElementById('sec-queue').style.display = 'block';
                 refreshQueueAndLogs();
@@ -2933,6 +3147,7 @@
             } else if (page === 'admin') {
                 document.getElementById('sec-admin').style.display = 'block';
                 loadAdminUsers();
+                loadAdminStarterGroups();
             }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -2940,18 +3155,34 @@
         async function initApp() {
             initAutoLoopUI();
             initLandingShowcase();
+            const tg = getTgWebApp();
+            const liveTgUserId = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id
+                ? String(tg.initDataUnsafe.user.id)
+                : null;
+
             const { data: { session } } = await supabaseClient.auth.getSession();
             if (session && session.user) {
-                currentUser = session.user;
-                showAppUI();
-                await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
-                startStatusPolling();
-                maybePromptMiniAppTelegramConnect();
-                return;
+                const sessionTgId = session.user.user_metadata && session.user.user_metadata.tg_id
+                    ? String(session.user.user_metadata.tg_id)
+                    : null;
+
+                // ถ้าสลับบัญชี Telegram ในแอปแล้วเปิด Mini App ซ้ำ (localStorage ใช้ร่วมกัน) ให้ล้างเซสชันเก่าแล้วล็อกอินบัญชีใหม่ทันที
+                if (tg && tg.initData && liveTgUserId && sessionTgId && liveTgUserId !== sessionTgId) {
+                    await supabaseClient.auth.signOut();
+                    allGroupsCache = [];
+                    const loggedIn = await loginWithTelegramMiniApp(true);
+                    if (loggedIn) return;
+                } else {
+                    currentUser = session.user;
+                    showAppUI();
+                    await Promise.all([loadUserLicense(), loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
+                    startStatusPolling();
+                    maybePromptMiniAppTelegramConnect();
+                    return;
+                }
             }
 
             // ถ้าเปิดใน Telegram Mini App และไม่ได้กดออกจากระบบเอง ให้ล็อกอินอัตโนมัติทันที
-            const tg = getTgWebApp();
             if (tg && tg.initData && !sessionStorage.getItem('teleauto_manual_logout')) {
                 const loggedIn = await loginWithTelegramMiniApp(true);
                 if (loggedIn) return;
@@ -3041,6 +3272,11 @@
             await supabaseClient.auth.signOut();
             currentUser = null;
             hasActiveLicense = false;
+            allGroupsCache = [];
+            linkedAccountsCount = 0;
+            updateSelectedCounter();
+            const accBadge = document.getElementById('groupsActiveAccountBadge');
+            if (accBadge) accBadge.style.display = 'none';
             document.getElementById('nav-admin').style.display = 'none';
             document.getElementById('pendingApprovalBox').style.display = 'none';
             document.getElementById('accountsList').innerHTML = '';
@@ -3549,9 +3785,17 @@
             if (!currentUser) return;
             const list = document.getElementById('accountsList');
             const countBadge = document.getElementById('sidebarAccountCount');
-            const { data: accounts } = await supabaseClient.from('accounts').select('*').eq('user_id', currentUser.id);
-            linkedAccountsCount = accounts ? accounts.length : 0;
-            if (!accounts || accounts.length === 0) {
+            const { data: accounts } = await supabaseClient
+                .from('accounts')
+                .select('*')
+                .eq('user_id', currentUser.id)
+                .eq('is_active', true)
+                .order('updated_at', { ascending: false })
+                .limit(1);
+
+            const activeList = accounts || [];
+            linkedAccountsCount = activeList.length;
+            if (activeList.length === 0) {
                 const tg = getTgWebApp();
                 const miniAppBtnHtml = (tg && typeof tg.requestContact === 'function')
                     ? `<div style="margin-top: 12px;"><button type="button" onclick="openTelegramModal(); autoConnectFromTelegramApp();" class="btn-primary" style="background: linear-gradient(135deg, #2481cc 0%, #0ea5e9 100%);">📱 ดึงเบอร์จาก Telegram เชื่อมต่อทันที (1 คลิก)</button></div>`
@@ -3559,8 +3803,9 @@
                 list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีบัญชี Telegram ที่เชื่อมต่อ กรุณากดปุ่มเพื่อผูกบัญชี${miniAppBtnHtml}</div>`;
                 countBadge.innerText = '0'; return;
             }
-            countBadge.innerText = accounts.length.toString();
-            list.innerHTML = accounts.map(acc => `<div class="account-item"><div><h4 translate="no" style="font-weight: 700; font-size: 14px;">${acc.first_name || 'Telegram User'}</h4><p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทร: ${acc.phone}</p></div><div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"><span class="status-badge-ok" style="padding: 6px 12px; font-size: 12px;">● พร้อมทำงาน</span><button onclick="disconnectTelegramAccount()" class="btn-danger-outline">🗑️ ตัดการเชื่อมต่อ</button></div></div>`).join('');
+            countBadge.innerText = '1';
+            const acc = activeList[0];
+            list.innerHTML = `<div class="account-item"><div><h4 translate="no" style="font-weight: 700; font-size: 14px;">${acc.first_name || 'Telegram User'}</h4><p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">เบอร์โทรที่ล็อกอินอยู่: ${acc.phone}</p></div><div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"><span class="status-badge-ok" style="padding: 6px 12px; font-size: 12px;">● ล็อกอินใช้งานอยู่</span><button onclick="disconnectTelegramAccount()" class="btn-danger-outline">🗑️ ตัดการเชื่อมต่อ</button></div></div>`;
         }
 
         function maybePromptMiniAppTelegramConnect() {
@@ -3571,12 +3816,14 @@
         }
 
         async function disconnectTelegramAccount() {
-            if (!confirm('ยืนยันการตัดการเชื่อมต่อบัญชี Telegram นี้?')) return;
+            if (!confirm('ยืนยันการตัดการเชื่อมต่อบัญชี Telegram นี้? (รายการกลุ่มทั้งหมดของบัญชีนี้จะถูกล้างออกด้วย)')) return;
             try {
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/telegram/disconnect`, { method: 'DELETE', headers });
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
+                allGroupsCache = [];
+                updateSelectedCounter();
                 alert(result.message);
                 await Promise.all([loadUserAccounts(), loadUserGroups()]);
             } catch (e) { alert(e.message || 'เกิดข้อผิดพลาดในการตัดการเชื่อมต่อ'); }
@@ -3591,10 +3838,36 @@
 
         async function loadUserGroups() {
             if (!currentUser) return;
-            const { data: groups } = await supabaseClient.from('groups').select('*').eq('user_id', currentUser.id).order('group_name', { ascending: true });
-            allGroupsCache = groups || [];
-            updateSelectedCounter();
-            renderGroups(allGroupsCache);
+            const accBadge = document.getElementById('groupsActiveAccountBadge');
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/groups`, { headers });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'โหลดกลุ่มไม่สำเร็จ');
+
+                if (!result.activeAccount) {
+                    allGroupsCache = [];
+                    if (accBadge) accBadge.style.display = 'none';
+                    updateSelectedCounter();
+                    renderGroups([]);
+                    return;
+                }
+
+                if (accBadge) {
+                    accBadge.style.display = 'inline-block';
+                    accBadge.innerText = `📱 เฉพาะกลุ่มของบัญชีที่ล็อกอินอยู่: ${result.activeAccount.first_name || 'Telegram'} (${result.activeAccount.phone})`;
+                }
+
+                allGroupsCache = result.groups || [];
+                updateSelectedCounter();
+                renderGroups(allGroupsCache);
+            } catch (e) {
+                console.error('loadUserGroups error:', e);
+                const { data: groups } = await supabaseClient.from('groups').select('*').eq('user_id', currentUser.id).order('group_name', { ascending: true });
+                allGroupsCache = groups || [];
+                updateSelectedCounter();
+                renderGroups(allGroupsCache);
+            }
         }
 
         function renderGroups(groups) {
@@ -3632,6 +3905,10 @@
                 if (document.getElementById('sec-queue').style.display !== 'none') {
                     fetchExecutionLogs();
                     fetchFailedGroupsSummary();
+                }
+                const starterSec = document.getElementById('sec-starter');
+                if (starterSec && starterSec.style.display !== 'none') {
+                    fetchStarterAutoJoinStatus();
                 }
                 const adminSec = document.getElementById('sec-admin');
                 if (adminSec && adminSec.style.display !== 'none') {
@@ -3960,8 +4237,13 @@
                 }
                 tgHaptic('medium');
                 closeTelegramModal();
+                allGroupsCache = [];
+                updateSelectedCounter();
+                renderGroups([]);
                 await loadUserAccounts();
-                showToastNotification('✅ เชื่อมต่อบัญชี Telegram สำเร็จ! กำลังดึงรายชื่อกลุ่มให้อัตโนมัติ...');
+                showToastNotification(result.switchedAccount
+                    ? '🔄 เปลี่ยนบัญชี Telegram และล้างกลุ่มเก่าแล้ว กำลังดึงกลุ่มของบัญชีใหม่...'
+                    : '✅ เชื่อมต่อบัญชี Telegram สำเร็จ! กำลังดึงรายชื่อกลุ่มให้อัตโนมัติ...');
                 await syncTelegramGroups(true);
             } catch (e) { err.innerText = e.message; err.style.display = 'block'; }
             finally { btn.disabled = false; btn.innerText = 'ยืนยันและเชื่อมต่อ'; }
@@ -4196,7 +4478,7 @@
                 b3_title: 'เข้าใช้งาน 1 คลิกในแอป',
                 b3_desc: 'เปิดผ่านบอทใน Telegram ล็อกอินอัตโนมัติทันทีไม่ต้องจำรหัสผ่าน แชร์เบอร์รับ OTP 1 คลิก และดึงรายชื่อกลุ่มให้เอง',
                 b4_title: 'สุ่มสลับ 3–5 โพสต์เป๊ะ 100%',
-                b4_desc: 'ดึงโพสต์จาก Saved Messages สุ่มสลับไม่ให้ข้อความซ้ำ รักษาตาราง ฟอนต์พิเศษ รูปภาพ และอิโมจิพรีเมียมครบถ้วน',
+                b4_desc: 'ดึงโพสต์และอัลบั้มหลายรูป (2–10 รูป) จาก Saved Messages สุ่มสลับไม่ให้ข้อความซ้ำ รักษาตาราง ฟอนต์พิเศษ และอิโมจิพรีเมียมครบถ้วน',
                 b5_title: 'ตัดกลุ่มเสียอัตโนมัติ',
                 b5_desc: 'เจอกลุ่มปิดแชท โดนแบน หรือห้องโดนลบ ระบบติ๊กออกให้อัตโนมัติทันที ไม่เสียรอบยิงฟรีและไม่เสี่ยงโดนรายงานสแปม',
                 b6_desc: 'ทำงานบนคลาวด์แยกบัญชีอิสระ ปลอดภัยด้วย Telegram API อย่างเป็นทางการ ไม่เก็บรหัสผ่าน 2FA ของลูกค้า',
@@ -4296,14 +4578,7 @@
         };
 
         function setLandingLang(lang) {
-            const dict = LP_I18N[lang] || LP_I18N.th;
-            localStorage.setItem('teleauto_lang', lang);
-            const sel = document.getElementById('lpLangSelect');
-            if (sel && sel.value !== lang) sel.value = lang;
-            document.querySelectorAll('#landingPage [data-i18n]').forEach(el => {
-                const key = el.getAttribute('data-i18n');
-                if (dict[key]) el.innerText = dict[key];
-            });
+            setAppLanguage(lang);
         }
 
         function updateLpSliderUI() {
@@ -4413,6 +4688,742 @@
                 lpTickerTimer = null;
             }
         }
+
+
+        // ================= STARTER GROUPS & SAFE AUTO-JOIN =================
+        let starterGroupsCache = [];
+        let starterSelectedIds = new Set();
+        let starterActiveCat = 'ALL';
+        let lastAutoJoinWasRunning = false;
+
+        async function loadStarterGroups() {
+            const listEl = document.getElementById('starterGroupsList');
+            if (listEl && starterGroupsCache.length === 0) {
+                listEl.innerHTML = `<div class="empty-dashed-box">${appT('starter_loading')}</div>`;
+            }
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/starter-groups`, { headers });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'โหลดคลังกลุ่มไม่สำเร็จ');
+
+                starterGroupsCache = result.groups || [];
+                const sideBadge = document.getElementById('sidebarStarterCount');
+                if (sideBadge) sideBadge.innerText = starterGroupsCache.length.toString();
+
+                renderStarterCategoryChips(result.categories || []);
+                updateStarterSelectedCounter();
+                filterStarterGroups();
+
+                if (result.autoJoinStatus) {
+                    applyAutoJoinStatusUI(result.autoJoinStatus);
+                }
+            } catch (e) {
+                if (listEl) {
+                    listEl.innerHTML = `<div class="empty-dashed-box" style="color:#ef4444;">${escapeTickerHtml(e.message)}</div>`;
+                }
+            }
+        }
+
+        function renderStarterCategoryChips(categories) {
+            const row = document.getElementById('starterCategoryRow');
+            if (!row) return;
+            const chips = [`<button type="button" class="admin-filter-chip ${starterActiveCat === 'ALL' ? 'active' : ''}" onclick="setStarterCategory('ALL')">${appT('cat_all')} (${starterGroupsCache.length})</button>`];
+            (categories || []).forEach(cat => {
+                const safeC = escapeTickerHtml(cat);
+                const jsSafe = cat.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                chips.push(`<button type="button" class="admin-filter-chip ${starterActiveCat === cat ? 'active' : ''}" onclick="setStarterCategory('${jsSafe}')">${safeC}</button>`);
+            });
+            row.innerHTML = chips.join('');
+        }
+
+        function setStarterCategory(cat) {
+            starterActiveCat = cat;
+            const cats = [...new Set(starterGroupsCache.map(g => (g.category || 'ทั่วไป').trim()).filter(Boolean))];
+            renderStarterCategoryChips(cats);
+            filterStarterGroups();
+        }
+
+        function updateStarterSelectedCounter() {
+            const pill = document.getElementById('starterSelectedPill');
+            if (pill) {
+                pill.innerText = `${appT('selected_prefix')} ${starterSelectedIds.size} / ${starterGroupsCache.length}`;
+            }
+        }
+
+        function filterStarterGroups() {
+            const kw = (document.getElementById('starterSearchInput')?.value || '').toLowerCase();
+            const filtered = starterGroupsCache.filter(g => {
+                if (starterActiveCat !== 'ALL' && (g.category || 'ทั่วไป').trim() !== starterActiveCat) return false;
+                if (!kw) return true;
+                return (g.title || '').toLowerCase().includes(kw)
+                    || (g.category || '').toLowerCase().includes(kw)
+                    || (g.invite_link || '').toLowerCase().includes(kw);
+            });
+            renderStarterGroupsList(filtered);
+        }
+
+        function renderStarterGroupsList(groups) {
+            const listEl = document.getElementById('starterGroupsList');
+            if (!listEl) return;
+            if (!groups || groups.length === 0) {
+                listEl.innerHTML = `<div class="empty-dashed-box">${appT('starter_empty')}</div>`;
+                return;
+            }
+            listEl.innerHTML = groups.map(g => {
+                const checked = starterSelectedIds.has(String(g.id)) ? 'checked' : '';
+                const memHtml = g.member_hint ? `<span style="font-size:11px; color:#10b981; font-weight:700; margin-left:6px;">👥 ${escapeTickerHtml(g.member_hint)}</span>` : '';
+                return `<div class="starter-row">
+                    <label style="display:flex; align-items:center; gap:12px; cursor:pointer; flex:1;">
+                        <input type="checkbox" ${checked} onchange="toggleStarterGroupItem('${g.id}', this.checked)">
+                        <div>
+                            <div style="font-size:13.5px; font-weight:600; word-break:break-word;">
+                                <span translate="no">${escapeTickerHtml(g.title)}</span>
+                                <span class="starter-cat-badge">${escapeTickerHtml(g.category || 'ทั่วไป')}</span>
+                                ${memHtml}
+                            </div>
+                            <div translate="no" style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeTickerHtml(g.invite_link)}</div>
+                        </div>
+                    </label>
+                </div>`;
+            }).join('');
+        }
+
+        function toggleStarterGroupItem(id, checked) {
+            if (checked) starterSelectedIds.add(String(id));
+            else starterSelectedIds.delete(String(id));
+            updateStarterSelectedCounter();
+        }
+
+        function toggleAllStarterGroups(selectAll) {
+            const kw = (document.getElementById('starterSearchInput')?.value || '').toLowerCase();
+            const visible = starterGroupsCache.filter(g => {
+                if (starterActiveCat !== 'ALL' && (g.category || 'ทั่วไป').trim() !== starterActiveCat) return false;
+                if (!kw) return true;
+                return (g.title || '').toLowerCase().includes(kw) || (g.category || '').toLowerCase().includes(kw);
+            });
+            if (selectAll) {
+                visible.slice(0, 50).forEach(g => starterSelectedIds.add(String(g.id)));
+            } else {
+                visible.forEach(g => starterSelectedIds.delete(String(g.id)));
+            }
+            updateStarterSelectedCounter();
+            filterStarterGroups();
+        }
+
+        function applyAutoJoinStatusUI(st) {
+            if (!st) return;
+            const box = document.getElementById('starterLiveStatusBox');
+            const startBtn = document.getElementById('btnStartAutoJoin');
+            const stopBtn = document.getElementById('btnStopAutoJoin');
+
+            const hasActivity = st.isRunning || st.total > 0;
+            if (box) box.style.display = hasActivity ? 'block' : 'none';
+            if (startBtn) startBtn.style.display = st.isRunning ? 'none' : 'inline-block';
+            if (stopBtn) stopBtn.style.display = st.isRunning ? 'inline-block' : 'none';
+
+            const setT = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+            setT('ajJoined', st.joined || 0);
+            setT('ajAlready', st.alreadyJoined || 0);
+            setT('ajFailed', st.failed || 0);
+            setT('ajRemain', `${st.remaining || 0} / ${st.total || 0}`);
+            setT('ajCurrentGroup', st.currentGroup || '-');
+            setT('ajDelayBadge', st.nextDelay > 0 ? `⏳ ${formatCountdownText(st.nextDelay)}` : (st.isRunning ? '● LIVE' : '✓ DONE'));
+
+            if (lastAutoJoinWasRunning && !st.isRunning) {
+                // เพิ่งทยอยเข้ากลุ่มเสร็จ รีเฟรชรายชื่อกลุ่มของลูกค้าอัตโนมัติ
+                loadUserGroups();
+            }
+            lastAutoJoinWasRunning = Boolean(st.isRunning);
+        }
+
+        async function fetchStarterAutoJoinStatus() {
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/starter-groups/auto-join/status`, { headers });
+                const result = await res.json();
+                if (result.success && result.status) {
+                    applyAutoJoinStatusUI(result.status);
+                }
+            } catch (e) {}
+        }
+
+        async function startStarterAutoJoin() {
+            tgHaptic('medium');
+            if (!hasActiveLicense) return alert(appT('alert_need_license'));
+            const ids = Array.from(starterSelectedIds);
+            if (ids.length === 0) return alert(appT('alert_select_starter'));
+
+            const speedMode = document.getElementById('starterSpeedSelect')?.value || 'safe';
+            const autoSelectJoined = Boolean(document.getElementById('starterAutoSelectToggle')?.checked);
+            if (!confirm(`${appT('confirm_auto_join')} (${ids.length})`)) return;
+
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/starter-groups/auto-join/start`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ groupIds: ids, speedMode, autoSelectJoined })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'เริ่มทยอยเข้ากลุ่มไม่สำเร็จ');
+                showToastNotification(result.message);
+                await fetchStarterAutoJoinStatus();
+            } catch (e) {
+                alert('⚠️ ' + e.message);
+            }
+        }
+
+        async function stopStarterAutoJoin() {
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/starter-groups/auto-join/stop`, { method: 'POST', headers });
+                const result = await res.json();
+                showToastNotification(result.message || 'หยุดทยอยเข้ากลุ่มแล้ว');
+                await fetchStarterAutoJoinStatus();
+            } catch (e) { alert(e.message); }
+        }
+
+        // ================= ADMIN STARTER GROUPS MANAGER =================
+        async function loadAdminStarterGroups() {
+            const box = document.getElementById('adminStarterListBox');
+            const badge = document.getElementById('adminStarterTotalBadge');
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/starter-groups`, { headers });
+                const result = await res.json();
+                if (!result.success) return;
+                const list = result.groups || [];
+                if (badge) badge.innerText = `คลังกลุ่ม: ${list.length} กลุ่ม`;
+                if (!box) return;
+                if (list.length === 0) {
+                    box.innerHTML = `<div style="text-align:center; padding:14px; font-size:12px; color:var(--text-muted);">ยังไม่มีกลุ่มในคลังเริ่มต้น — วางลิงก์ด้านบนแล้วกดเพิ่มได้เลย</div>`;
+                    return;
+                }
+                box.innerHTML = list.map(g => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--border-color); font-size:12px;">
+                        <div style="min-width:0; flex:1;">
+                            <strong translate="no">${escapeTickerHtml(g.title)}</strong>
+                            <span class="starter-cat-badge">${escapeTickerHtml(g.category || 'ทั่วไป')}</span>
+                            <div translate="no" style="font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeTickerHtml(g.invite_link)}</div>
+                        </div>
+                        <button type="button" class="btn-grant btn-delete-user" onclick="adminDeleteStarterGroup('${g.id}')">🗑️ ลบ</button>
+                    </div>
+                `).join('');
+            } catch (e) {}
+        }
+
+        async function adminAddStarterGroups() {
+            const ta = document.getElementById('adminStarterBulkInput');
+            const catEl = document.getElementById('adminStarterDefaultCat');
+            const btn = document.getElementById('btnAdminAddStarter');
+            const bulkText = (ta?.value || '').trim();
+            if (!bulkText) return alert('กรุณาวางลิงก์กลุ่ม Telegram อย่างน้อย 1 บรรทัด');
+            if (btn) { btn.disabled = true; btn.innerText = '⏳ กำลังบันทึก...'; }
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ bulkText, defaultCategory: (catEl?.value || 'ทั่วไป').trim() })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+                showToastNotification(result.message);
+                if (ta) ta.value = '';
+                await loadAdminStarterGroups();
+            } catch (e) {
+                alert('เพิ่มคลังกลุ่มไม่สำเร็จ: ' + e.message);
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerText = '➕ เพิ่มเข้าคลังกลุ่มเริ่มต้น'; }
+            }
+        }
+
+        async function adminDeleteStarterGroup(id) {
+            if (!confirm('ยืนยันลบกลุ่มนี้ออกจากคลังเริ่มต้นใช่หรือไม่?')) return;
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups/${encodeURIComponent(id)}`, { method: 'DELETE', headers });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+                showToastNotification(result.message);
+                await loadAdminStarterGroups();
+            } catch (e) { alert(e.message); }
+        }
+
+        // ================= FULL 4-LANGUAGE DASHBOARD I18N (TH / EN / ZH / KM) =================
+        const APP_I18N = {
+            th: {
+                mobile_logout: 'ออกระบบ',
+                btn_logout: 'ออกจากระบบ',
+                btn_stop: '■ STOP',
+                btn_run: '▶ RUN ยิงโพสต์',
+                nav_dashboard: '📊 แดชบอร์ดภาพรวม',
+                mnav_dashboard: 'หน้าหลัก',
+                nav_tutorial: '🎬 วิดีโอสอนใช้งาน',
+                mnav_tutorial: 'สอนใช้',
+                nav_posts: '✍️ จัดการโพสต์',
+                mnav_posts: 'โพสต์',
+                nav_accounts: '👤 บัญชี Telegram ของฉัน',
+                mnav_accounts: 'บัญชี',
+                nav_groups: '📁 ล็อกกลุ่มของฉัน',
+                mnav_groups: 'กลุ่ม',
+                nav_starter: '🌐 คลังกลุ่มเริ่มต้น',
+                nav_queue: '⚡ สถานะคิวการส่งสด',
+                mnav_queue: 'คิวสด',
+                nav_pricing: '💎 แพ็กเกจราคา & ต่ออายุ',
+                mnav_pricing: 'แพ็กเกจ',
+                nav_password: '🔐 เปลี่ยนรหัสผ่าน',
+                mnav_password: 'รหัสผ่าน',
+                nav_admin: '👑 จัดการสมาชิก (Admin)',
+                mnav_admin: 'แอดมิน',
+                sidebar_delay_lbl: 'ระบบสุ่มหน่วงเวลา',
+                sidebar_delay_sub: 'โหมดป้องกันสแปมและบัญชีแบน',
+                stealth_badge: '🥷 HUMAN STEALTH V2 • เนียนเหมือนคนโพสต์จริง',
+                stealth_title: 'สุ่มเวลาระฆังคว่ำ + จำลองพิมพ์ก่อนส่ง + พักเบรกเซฟบัญชีอัตโนมัติ',
+                stealth_desc: 'บอทจะสุ่มสลับโพสต์/อัลบั้มหลายรูป สลับลำดับกลุ่ม แสดงสถานะกำลังพิมพ์ก่อนส่ง พักเบรกทุก 5–14 กลุ่ม และคูลดาวน์แก้ FloodWait อัตโนมัติ',
+                mode_stealth: '🥷 เนียนพิเศษ • แนะนำ (50–125 วิ + พักเบรก)',
+                mode_balanced: '⚡ สมดุล (40–95 วิ + พักเบรก)',
+                mode_ultra: '🛡️ เซฟบัญชีใหม่ (80–170 วิ + พักเบรกถี่)',
+                rot_1: '📌 ใช้โพสต์/อัลบั้มล่าสุด 1 ชุด',
+                rot_3: '🎲 สุ่มสลับ 3 โพสต์/อัลบั้มล่าสุด',
+                rot_5: '🎲 สุ่มสลับ 5 โพสต์/อัลบั้มล่าสุด',
+                loop_0: '⏹ ยิงรอบเดียว (ปิดวนลูป)',
+                loop_1: '🔁 วนยิงซ้ำทุก ~1 ชม. (สุ่มเวลา)',
+                loop_2: '🔁 วนยิงซ้ำทุก ~2 ชม. (สุ่มเวลา)',
+                loop_3: '🔁 วนยิงซ้ำทุก ~3 ชม. (สุ่มเวลา)',
+                loop_4: '🔁 วนยิงซ้ำทุก ~4 ชม. (สุ่มเวลา)',
+                loop_6: '🔁 วนยิงซ้ำทุก ~6 ชม. (สุ่มเวลา)',
+                loop_status_off: 'สถานะ: ปิดวนลูป',
+                tog_hide_fwd: '✨ ซ่อนป้าย Forward (ดูเหมือนโพสต์เอง)',
+                tog_shuffle: '🔀 สุ่มสลับลำดับกลุ่มทุกรอบ',
+                tog_quiet: '🌙 พักช่วงดึกอัตโนมัติ (01:00–07:00 น.)',
+                tog_autoskip: '🧹 ติ๊กกลุ่มส่งไม่ได้ออกอัตโนมัติ',
+                banner_pill: '👑 TELEAUTO PRO • CLOUD AUTO-POST & STARTER GROUPS',
+                banner_title: 'ทดลองใช้ฟรี 1 วัน (24 ชม.) • รองรับอัลบั้มหลายรูป + คลังกลุ่มเริ่มต้น',
+                banner_desc: 'บอทยิงโพสต์เข้ากลุ่มอัตโนมัติบนคลาวด์ 24 ชม. สุ่มสลับ 3–5 โพสต์หรืออัลบั้มหลายรูปจาก Saved Messages พร้อมระบบทยอยเข้ากลุ่มอัตโนมัติและกันแบน Human Stealth V2',
+                banner_btn_starter: '🌐 คลังกลุ่มเริ่มต้น + เข้ากลุ่มอัตโนมัติ',
+                banner_btn_tut: '🎬 ดูวิดีโอสอนใช้งาน 4 ขั้นตอน',
+                banner_btn_price: '💎 ดูแพ็กเกจราคาทั้งหมด',
+                banner_btn_admin: '💬 ติดต่อผู้ดูแล @huimin168',
+                posts_title: '✍️ จัดการโพสต์ & อัลบั้มหลายรูป (Saved Messages)',
+                posts_sub: 'ระบบจะดึงโพสต์หรืออัลบั้มล่าสุดตามโหมดที่เลือก (1, 3 หรือ 5 ชุดล่าสุด) มาแสดงพรีวิว',
+                posts_btn_refresh: '🔄 ดึงพรีวิวโพสต์ล่าสุด',
+                posts_album_notice: '🖼️ รองรับโพสต์อัลบั้มหลายรูป/วิดีโอ (2–10 ไฟล์) จาก Saved Messages ส่งเข้ากลุ่มครบทั้งอัลบั้ม พร้อมตาราง ฟอนต์พิเศษ และอิโมจิพรีเมียม 100%',
+                posts_placeholder: 'กดปุ่ม "🔄 ดึงพรีวิวโพสต์ล่าสุด" เพื่อตรวจสอบข้อความและอัลบั้มที่จะส่ง',
+                acc_title: 'บัญชี Telegram ของคุณ',
+                acc_sub: 'จัดการและเชื่อมต่อบัญชี Telegram เพื่อใช้ส่งโพสต์อัตโนมัติ',
+                acc_btn_add: '+ เชื่อมต่อบัญชี Telegram ใหม่',
+                grp_title: 'รายชื่อกลุ่มที่พร้อมยิงโพสต์',
+                grp_sub: 'ระบบจะยิงโพสต์เฉพาะกลุ่มที่มีเครื่องหมายติ๊กถูกสีฟ้าเท่านั้น',
+                grp_search_ph: '🔍 ค้นหาชื่อกลุ่ม...',
+                grp_btn_sync: '🔄 ดึงกลุ่มจาก Telegram',
+                grp_btn_starter: '🌐 คลังกลุ่มเริ่มต้น + เข้ากลุ่มอัตโนมัติ',
+                grp_btn_all: 'เลือกทั้งหมด',
+                grp_btn_none: 'ยกเลิกทั้งหมด',
+                grp_btn_clean: '🧹 ติ๊กกลุ่มส่งไม่ได้ออก',
+                starter_title: '🌐 คลังกลุ่มเริ่มต้น + ทยอยเข้ากลุ่มอัตโนมัติ',
+                starter_sub: 'เลือกกลุ่มสาธารณะจากคลัง แล้วให้บอททยอยกดเข้ากลุ่มแบบสุ่มเวลาเซฟบัญชี ปิดหน้าจอมือถือได้เลย',
+                starter_btn_refresh: '🔄 รีเฟรชคลังกลุ่ม',
+                starter_btn_join: '🚀 เริ่มทยอยเข้ากลุ่มที่เลือก',
+                starter_btn_stop: '■ หยุดทยอยเข้ากลุ่ม',
+                starter_live_title: '⚡ สถานะการทยอยเข้ากลุ่มอัตโนมัติ (Safe Auto-Join)',
+                aj_joined: 'เข้าใหม่สำเร็จ',
+                aj_already: 'อยู่ในกลุ่มแล้ว',
+                aj_failed: 'เข้าไม่สำเร็จ',
+                aj_remain: 'คงเหลือ',
+                aj_speed_safe: '🛡️ ปกติปลอดภัย (45–95 วิ + พักเบรก)',
+                aj_speed_ultra: '🐢 บัญชีใหม่เซฟสุด (75–150 วิ + พักถี่)',
+                aj_autoselect: '☑️ ติ๊กเลือกกลุ่มที่เข้าใหม่เข้ารายการยิงโพสต์อัตโนมัติ',
+                starter_search_ph: '🔍 ค้นหาชื่อกลุ่มหรือหมวดหมู่...',
+                starter_loading: 'กำลังโหลดคลังกลุ่มเริ่มต้น...',
+                starter_empty: 'ยังไม่มีกลุ่มในคลังเริ่มต้น (แอดมินสามารถเพิ่มกลุ่มได้จากแท็บ 👑 แอดมิน)',
+                cat_all: 'ทั้งหมด',
+                selected_prefix: 'เลือกไว้',
+                queue_title: '⚡ สถานะคิวการส่งสด (Live Queue & Auto-Loop)',
+                queue_sub: 'ระบบจะสุ่มสลับโพสต์/อัลบั้มและสุ่มเวลาพักอัตโนมัติในแต่ละรอบ',
+                queue_current_label: 'สถานะปัจจุบัน:',
+                q_stat_sent: 'ส่งสำเร็จรอบนี้',
+                q_stat_failed: 'ส่งไม่สำเร็จ',
+                q_stat_remain: 'คงเหลือในคิว',
+                q_stat_delay: 'นับถอยหลัง / รอบถัดไป',
+                q_logs_title: '📜 ประวัติการส่งย้อนหลัง (50 รายการล่าสุด)',
+                q_btn_reset: '🔄 รีเซ็ตคิวเริ่มนับ 1 ใหม่',
+                q_btn_refresh: '🔄 รีเฟรชข้อมูล',
+                pricing_title: '💎 แพ็กเกจเช่าใช้งาน TeleAuto PRO',
+                pricing_sub: 'กดเลือกแพ็กเกจที่ต้องการ ระบบจะเด้งเข้าห้องแชท Telegram ของผู้ดูแล (@huimin168) ให้อัตโนมัติครับ',
+                pass_title: '🔐 เปลี่ยนรหัสผ่านเข้าใช้งาน',
+                pass_sub: 'ตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (อย่างน้อย 6 ตัวอักษร)',
+                pass_btn_save: '💾 บันทึกรหัสผ่านใหม่',
+                tut_heading: '🎬 สอนใช้งานไวใน 4 ขั้นตอน',
+                tut_sub: 'ดูภาพตัวอย่างแล้วกดปุ่มลัดไปทำตามได้ทันที ไม่ต้องอ่านยาว',
+                alert_need_license: '⚠️ กรุณาเปิดสิทธิ์ทดลองฟรีหรือแพ็กเกจ VIP ก่อนใช้งานครับ',
+                alert_select_starter: 'กรุณาติ๊กเลือกกลุ่มจากคลังเริ่มต้นอย่างน้อย 1 กลุ่มก่อนครับ',
+                confirm_auto_join: 'ยืนยันเริ่มทยอยเข้ากลุ่มอัตโนมัติแบบเซฟบัญชี จำนวนกลุ่มที่เลือก:'
+            },
+            en: {
+                mobile_logout: 'Logout',
+                btn_logout: 'Sign Out',
+                btn_stop: '■ STOP',
+                btn_run: '▶ RUN POSTS',
+                nav_dashboard: '📊 Dashboard Overview',
+                mnav_dashboard: 'Home',
+                nav_tutorial: '🎬 4-Step Guide',
+                mnav_tutorial: 'Guide',
+                nav_posts: '✍️ Saved Posts & Albums',
+                mnav_posts: 'Posts',
+                nav_accounts: '👤 My Telegram Account',
+                mnav_accounts: 'Account',
+                nav_groups: '📁 Target Groups',
+                mnav_groups: 'Groups',
+                nav_starter: '🌐 Starter Groups',
+                nav_queue: '⚡ Live Queue & Logs',
+                mnav_queue: 'Queue',
+                nav_pricing: '💎 Plans & Renewal',
+                mnav_pricing: 'Plans',
+                nav_password: '🔐 Change Password',
+                mnav_password: 'Password',
+                nav_admin: '👑 Admin Console',
+                mnav_admin: 'Admin',
+                sidebar_delay_lbl: 'Anti-Ban Random Delay',
+                sidebar_delay_sub: 'Human-like spam protection',
+                stealth_badge: '🥷 HUMAN STEALTH V2 • ANTI-BAN ENGINE',
+                stealth_title: 'Bell-Curve Delay + Live Typing + Smart Coffee Breaks',
+                stealth_desc: 'Rotates posts/multi-photo albums, shuffles group order each round, simulates typing, takes automatic breaks, and cools down FloodWait.',
+                mode_stealth: '🥷 Stealth • Recommended (50–125s + Breaks)',
+                mode_balanced: '⚡ Balanced (40–95s + Breaks)',
+                mode_ultra: '🛡️ New Account Safe (80–170s + Frequent Breaks)',
+                rot_1: '📌 Latest 1 Post / Album',
+                rot_3: '🎲 Rotate Latest 3 Posts / Albums',
+                rot_5: '🎲 Rotate Latest 5 Posts / Albums',
+                loop_0: '⏹ Single Round (Loop Off)',
+                loop_1: '🔁 Auto-Loop every ~1 hr (Random)',
+                loop_2: '🔁 Auto-Loop every ~2 hrs (Random)',
+                loop_3: '🔁 Auto-Loop every ~3 hrs (Random)',
+                loop_4: '🔁 Auto-Loop every ~4 hrs (Random)',
+                loop_6: '🔁 Auto-Loop every ~6 hrs (Random)',
+                loop_status_off: 'Status: Loop Off',
+                tog_hide_fwd: '✨ Hide Forward Tag (Native Look)',
+                tog_shuffle: '🔀 Shuffle Groups Every Round',
+                tog_quiet: '🌙 Quiet Hours Pause (01:00–07:00)',
+                tog_autoskip: '🧹 Auto-Uncheck Blocked Groups',
+                banner_pill: '👑 TELEAUTO PRO • CLOUD AUTO-POST & STARTER GROUPS',
+                banner_title: '1-Day Free Trial • Multi-Photo Albums + Starter Groups',
+                banner_desc: '24/7 Cloud Telegram posting with 3–5 post/album rotation from Saved Messages, Safe Auto-Join starter groups, and Human Stealth V2.',
+                banner_btn_starter: '🌐 Starter Groups + Safe Auto-Join',
+                banner_btn_tut: '🎬 Watch 4-Step Guide',
+                banner_btn_price: '💎 View VIP Plans',
+                banner_btn_admin: '💬 Contact Admin @huimin168',
+                posts_title: '✍️ Saved Messages Posts & Multi-Photo Albums',
+                posts_sub: 'Preview the latest 1, 3, or 5 posts/albums that will be rotated to your target groups.',
+                posts_btn_refresh: '🔄 Load Latest Preview',
+                posts_album_notice: '🖼️ Supports multi-photo/video albums (2–10 items) from Saved Messages — sent intact with tables, formatting, and Premium emojis 100%.',
+                posts_placeholder: 'Click "🔄 Load Latest Preview" to inspect your Saved Messages posts and albums.',
+                acc_title: 'Your Telegram Account',
+                acc_sub: 'Connect and manage your Telegram account for automated posting.',
+                acc_btn_add: '+ Connect Telegram Account',
+                grp_title: 'Target Groups Ready to Post',
+                grp_sub: 'Only checked groups will receive automated posts.',
+                grp_search_ph: '🔍 Search group name...',
+                grp_btn_sync: '🔄 Sync from Telegram',
+                grp_btn_starter: '🌐 Starter Groups + Auto-Join',
+                grp_btn_all: 'Select All',
+                grp_btn_none: 'Clear All',
+                grp_btn_clean: '🧹 Remove Failed Groups',
+                starter_title: '🌐 Starter Groups Directory + Safe Auto-Join',
+                starter_sub: 'Pick starter groups and let the cloud bot join gradually with safe random delays.',
+                starter_btn_refresh: '🔄 Refresh Directory',
+                starter_btn_join: '🚀 Start Safe Auto-Join',
+                starter_btn_stop: '■ Stop Auto-Join',
+                starter_live_title: '⚡ Safe Auto-Join Live Progress',
+                aj_joined: 'Joined New',
+                aj_already: 'Already In',
+                aj_failed: 'Failed',
+                aj_remain: 'Remaining',
+                aj_speed_safe: '🛡️ Safe Pace (45–95s + Breaks)',
+                aj_speed_ultra: '🐢 Ultra-Safe New Acc (75–150s)',
+                aj_autoselect: '☑️ Auto-select newly joined groups for posting',
+                starter_search_ph: '🔍 Search starter groups or category...',
+                starter_loading: 'Loading starter groups...',
+                starter_empty: 'No starter groups yet. Admin can bulk-import links in the 👑 Admin tab.',
+                cat_all: 'All',
+                selected_prefix: 'Selected',
+                queue_title: '⚡ Live Queue & Auto-Loop Status',
+                queue_sub: 'Automatic post/album rotation and smart anti-ban delays.',
+                queue_current_label: 'Current Status:',
+                q_stat_sent: 'Sent This Round',
+                q_stat_failed: 'Failed',
+                q_stat_remain: 'Remaining',
+                q_stat_delay: 'Countdown / Next',
+                q_logs_title: '📜 Recent Execution Logs (Latest 50)',
+                q_btn_reset: '🔄 Reset Queue to Start',
+                q_btn_refresh: '🔄 Refresh',
+                pricing_title: '💎 TeleAuto PRO VIP Plans',
+                pricing_sub: 'Tap any plan to open Telegram chat directly with admin @huimin168.',
+                pass_title: '🔐 Change Account Password',
+                pass_sub: 'Set a new password for your account (minimum 6 characters).',
+                pass_btn_save: '💾 Save New Password',
+                tut_heading: '🎬 Quick 4-Step Interactive Guide',
+                tut_sub: 'Watch the visual demo and jump straight to each step.',
+                alert_need_license: '⚠️ Please activate your 1-day free trial or VIP plan first.',
+                alert_select_starter: 'Please check at least 1 starter group first.',
+                confirm_auto_join: 'Start Safe Auto-Join for selected starter groups:'
+            },
+            zh: {
+                mobile_logout: '退出',
+                btn_logout: '退出登录',
+                btn_stop: '■ 停止',
+                btn_run: '▶ 开始群发',
+                nav_dashboard: '📊 控制台总览',
+                mnav_dashboard: '首页',
+                nav_tutorial: '🎬 4步使用教程',
+                mnav_tutorial: '教程',
+                nav_posts: '✍️ 贴文与多图相册',
+                mnav_posts: '贴文',
+                nav_accounts: '👤 我的 Telegram 账号',
+                mnav_accounts: '账号',
+                nav_groups: '📁 目标群组管理',
+                mnav_groups: '群组',
+                nav_starter: '🌐 初始群组库',
+                nav_queue: '⚡ 实时发送队列',
+                mnav_queue: '队列',
+                nav_pricing: '💎 套餐与续费',
+                mnav_pricing: '套餐',
+                nav_password: '🔐 修改密码',
+                mnav_password: '密码',
+                nav_admin: '👑 管理员后台',
+                mnav_admin: '管理',
+                sidebar_delay_lbl: '智能防封随机延迟',
+                sidebar_delay_sub: '模拟真人节奏，防止账号风控',
+                stealth_badge: '🥷 HUMAN STEALTH V2 • 拟人防封引擎',
+                stealth_title: '正态随机延迟 + 模拟打字 + 自动分段休息',
+                stealth_desc: '自动轮换贴文/多图相册、打乱群组顺序、模拟输入状态、分段休息并自动处理 FloodWait 冷却。',
+                mode_stealth: '🥷 深度拟人 • 推荐 (50–125秒 + 休息)',
+                mode_balanced: '⚡ 平衡模式 (40–95秒 + 休息)',
+                mode_ultra: '🛡️ 新号极稳模式 (80–170秒 + 频繁休息)',
+                rot_1: '📌 发送最新 1 条贴文/相册',
+                rot_3: '🎲 随机轮换最新 3 条贴文/相册',
+                rot_5: '🎲 随机轮换最新 5 条贴文/相册',
+                loop_0: '⏹ 单轮发送（关闭循环）',
+                loop_1: '🔁 每约 1 小时自动循环（随机）',
+                loop_2: '🔁 每约 2 小时自动循环（随机）',
+                loop_3: '🔁 每约 3 小时自动循环（随机）',
+                loop_4: '🔁 每约 4 小时自动循环（随机）',
+                loop_6: '🔁 每约 6 小时自动循环（随机）',
+                loop_status_off: '状态：关闭循环',
+                tog_hide_fwd: '✨ 隐藏转发来源标签',
+                tog_shuffle: '🔀 每轮随机打乱群组顺序',
+                tog_quiet: '🌙 夜间自动休眠 (01:00–07:00)',
+                tog_autoskip: '🧹 自动取消勾选禁言/失效群组',
+                banner_pill: '👑 TELEAUTO PRO • 云端自动发帖与群组库',
+                banner_title: '免费试用 1 天 • 支持多图相册 + 初始群组自动加群',
+                banner_desc: '24小时云端自动发帖，支持收藏夹多图相册轮换、初始群组库安全慢速加群与 Human Stealth V2 防封。',
+                banner_btn_starter: '🌐 初始群组库 + 自动加群',
+                banner_btn_tut: '🎬 查看 4 步教程',
+                banner_btn_price: '💎 查看 VIP 套餐',
+                banner_btn_admin: '💬 联系管理员 @huimin168',
+                posts_title: '✍️ 贴文与多图相册预览 (Saved Messages)',
+                posts_sub: '预览将从收藏夹自动轮换发送的最新 1 / 3 / 5 组内容。',
+                posts_btn_refresh: '🔄 获取最新预览',
+                posts_album_notice: '🖼️ 完整支持多图/视频相册 (2–10个媒体)，100% 保留表格、排版与会员动态表情。',
+                posts_placeholder: '点击“🔄 获取最新预览”查看待发送的文案与相册。',
+                acc_title: '我的 Telegram 账号',
+                acc_sub: '绑定并管理用于云端自动发帖的 Telegram 账号。',
+                acc_btn_add: '+ 绑定新 Telegram 账号',
+                grp_title: '待发送的目标群组',
+                grp_sub: '系统仅向已勾选的群组自动发送贴文。',
+                grp_search_ph: '🔍 搜索群组名称...',
+                grp_btn_sync: '🔄 同步 Telegram 群组',
+                grp_btn_starter: '🌐 初始群组库 + 自动加群',
+                grp_btn_all: '全选',
+                grp_btn_none: '取消全选',
+                grp_btn_clean: '🧹 移除失败群组',
+                starter_title: '🌐 初始群组库 + 安全自动加群',
+                starter_sub: '勾选群组库中的公开群，云端机器人将按防封随机间隔自动逐个加入。',
+                starter_btn_refresh: '🔄 刷新群组库',
+                starter_btn_join: '🚀 开始安全自动加群',
+                starter_btn_stop: '■ 停止自动加群',
+                starter_live_title: '⚡ 自动加群实时进度 (Safe Auto-Join)',
+                aj_joined: '新加入成功',
+                aj_already: '已在群内',
+                aj_failed: '加入失败',
+                aj_remain: '剩余数量',
+                aj_speed_safe: '🛡️ 安全节奏 (45–95秒 + 休息)',
+                aj_speed_ultra: '🐢 新号极稳 (75–150秒 + 频繁休息)',
+                aj_autoselect: '☑️ 加群成功后自动勾选进入发帖列表',
+                starter_search_ph: '🔍 搜索群名或分类...',
+                starter_loading: '正在加载初始群组库...',
+                starter_empty: '暂无初始群组，管理员可在 👑 后台批量导入群链接。',
+                cat_all: '全部',
+                selected_prefix: '已选',
+                queue_title: '⚡ 实时发送队列与自动循环',
+                queue_sub: '自动轮换贴文/相册并采用防封随机间隔。',
+                queue_current_label: '当前状态：',
+                q_stat_sent: '本轮成功',
+                q_stat_failed: '发送失败',
+                q_stat_remain: '队列剩余',
+                q_stat_delay: '倒计时 / 下一轮',
+                q_logs_title: '📜 最近发送记录（最新 50 条）',
+                q_btn_reset: '🔄 重置队列重新开始',
+                q_btn_refresh: '🔄 刷新数据',
+                pricing_title: '💎 TeleAuto PRO VIP 套餐方案',
+                pricing_sub: '点击任意套餐即可直接跳转联系管理员 @huimin168 开通。',
+                pass_title: '🔐 修改登录密码',
+                pass_sub: '设置新的账号登录密码（至少 6 位字符）。',
+                pass_btn_save: '💾 保存新密码',
+                tut_heading: '🎬 4 步快速上手指南',
+                tut_sub: '观看交互演示并一键跳转至对应页面操作。',
+                alert_need_license: '⚠️ 请先领取 1 天免费试用或开通 VIP 套餐。',
+                alert_select_starter: '请先至少勾选 1 个初始群组。',
+                confirm_auto_join: '确认开始安全自动加入所选群组，数量：'
+            },
+            km: {
+                mobile_logout: 'ចេញ',
+                btn_logout: 'ចាកចេញ',
+                btn_stop: '■ បញ្ឈប់',
+                btn_run: '▶ ចាប់ផ្តើមផ្ញើ',
+                nav_dashboard: '📊 ផ្ទាំងគ្រប់គ្រង',
+                mnav_dashboard: 'ដើម',
+                nav_tutorial: '🎬 របៀបប្រើ 4 ជំហាន',
+                mnav_tutorial: 'របៀបប្រើ',
+                nav_posts: '✍️ សារ & អាល់ប៊ុមរូបភាព',
+                mnav_posts: 'សារ',
+                nav_accounts: '👤 គណនី Telegram របស់ខ្ញុំ',
+                mnav_accounts: 'គណនី',
+                nav_groups: '📁 ក្រុមគោលដៅ',
+                mnav_groups: 'ក្រុម',
+                nav_starter: '🌐 ឃ្លាំងក្រុមដំបូង',
+                nav_queue: '⚡ ស្ថានភាពជួរផ្ទាល់',
+                mnav_queue: 'ជួរផ្ទាល់',
+                nav_pricing: '💎 កញ្ចប់តម្លៃ VIP',
+                mnav_pricing: 'តម្លៃ',
+                nav_password: '🔐 ប្តូរពាក្យសម្ងាត់',
+                mnav_password: 'សម្ងាត់',
+                nav_admin: '👑 គ្រប់គ្រង (Admin)',
+                mnav_admin: 'Admin',
+                sidebar_delay_lbl: 'ពន្យារពេលចៃដន្យ',
+                sidebar_delay_sub: 'ការពារគណនីពីការបិទ Spam',
+                stealth_badge: '🥷 HUMAN STEALTH V2 • ធម្មជាតិដូចមនុស្សពិត',
+                stealth_title: 'ពន្យារពេលចៃដន្យ + ក្លែងធ្វើការវាយអក្សរ + សម្រាកឆ្លាតវៃ',
+                stealth_desc: 'ប្តូរសារ/អាល់ប៊ុមរូបភាព ប្តូរលំដាប់ក្រុមរៀងរាល់ជុំ ក្លែងធ្វើការវាយអក្សរ និងដោះស្រាយ FloodWait ដោយស្វ័យប្រវត្តិ។',
+                mode_stealth: '🥷 ធម្មជាតិពិសេស • ណែនាំ (50–125 វិ)',
+                mode_balanced: '⚡ តុល្យភាព (40–95 វិ)',
+                mode_ultra: '🛡️ សុវត្ថិភាពខ្ពស់សម្រាប់គណនីថ្មី (80–170 វិ)',
+                rot_1: '📌 ប្រើសារ/អាល់ប៊ុមចុងក្រោយ 1',
+                rot_3: '🎲 ប្តូរសារ/អាល់ប៊ុមចុងក្រោយ 3',
+                rot_5: '🎲 ប្តូរសារ/អាល់ប៊ុមចុងក្រោយ 5',
+                loop_0: '⏹ ផ្ញើ 1 ជុំ (បិទ Auto-Loop)',
+                loop_1: '🔁 ផ្ញើឡើងវិញរៀងរាល់ ~1 ម៉ោង',
+                loop_2: '🔁 ផ្ញើឡើងវិញរៀងរាល់ ~2 ម៉ោង',
+                loop_3: '🔁 ផ្ញើឡើងវិញរៀងរាល់ ~3 ម៉ោង',
+                loop_4: '🔁 ផ្ញើឡើងវិញរៀងរាល់ ~4 ម៉ោង',
+                loop_6: '🔁 ផ្ញើឡើងវិញរៀងរាល់ ~6 ម៉ោង',
+                loop_status_off: 'ស្ថានភាព៖ បិទ Auto-Loop',
+                tog_hide_fwd: '✨ លាក់ស្លាក Forward',
+                tog_shuffle: '🔀 ប្តូរលំដាប់ក្រុមរៀងរាល់ជុំ',
+                tog_quiet: '🌙 សម្រាកពេលយប់ (01:00–07:00)',
+                tog_autoskip: '🧹 ដកក្រុមដែលផ្ញើមិនបានស្វ័យប្រវត្តិ',
+                banner_pill: '👑 TELEAUTO PRO • CLOUD AUTO-POST & STARTER GROUPS',
+                banner_title: 'សាកល្បងឥតគិតថ្លៃ 1 ថ្ងៃ • គាំទ្រអាល់ប៊ុមរូបភាព + ឃ្លាំងក្រុម',
+                banner_desc: 'ប្រព័ន្ធបង្ហោះស្វ័យប្រវត្តិ 24 ម៉ោងលើ Cloud គាំទ្រអាល់ប៊ុមច្រើនរូបពី Saved Messages និងចូលក្រុមស្វ័យប្រវត្តិដោយសុវត្ថិភាព។',
+                banner_btn_starter: '🌐 ឃ្លាំងក្រុម + ចូលក្រុមស្វ័យប្រវត្តិ',
+                banner_btn_tut: '🎬 មើលរបៀបប្រើ 4 ជំហាន',
+                banner_btn_price: '💎 មើលកញ្ចប់តម្លៃ VIP',
+                banner_btn_admin: '💬 ទាក់ទង Admin @huimin168',
+                posts_title: '✍️ សារ និងអាល់ប៊ុមច្រើនរូប (Saved Messages)',
+                posts_sub: 'ពិនិត្យមើលសារ ឬអាល់ប៊ុមចុងក្រោយ 1 / 3 / 5 ដែលនឹងផ្ញើចូលក្រុម។',
+                posts_btn_refresh: '🔄 ទាញមើលសារចុងក្រោយ',
+                posts_album_notice: '🖼️ គាំទ្រអាល់ប៊ុមរូបភាព/វីដេអូច្រើន (2–10 ឯកសារ) ពី Saved Messages ដោយរក្សាទម្រង់ និង Emoji ពិសេស 100%។',
+                posts_placeholder: 'ចុច "🔄 ទាញមើលសារចុងក្រោយ" ដើម្បីពិនិត្យសារ និងអាល់ប៊ុម។',
+                acc_title: 'គណនី Telegram របស់អ្នក',
+                acc_sub: 'ភ្ជាប់ និងគ្រប់គ្រងគណនី Telegram សម្រាប់ផ្ញើសារស្វ័យប្រវត្តិ។',
+                acc_btn_add: '+ ភ្ជាប់គណនី Telegram ថ្មី',
+                grp_title: 'បញ្ជីក្រុមគោលដៅ',
+                grp_sub: 'ប្រព័ន្ធនឹងផ្ញើតែក្រុមដែលបានធីកជ្រើសរើសប៉ុណ្ណោះ។',
+                grp_search_ph: '🔍 ស្វែងរកឈ្មោះក្រុម...',
+                grp_btn_sync: '🔄 ទាញក្រុមពី Telegram',
+                grp_btn_starter: '🌐 ឃ្លាំងក្រុម + ចូលក្រុមស្វ័យប្រវត្តិ',
+                grp_btn_all: 'ជ្រើសទាំងអស់',
+                grp_btn_none: 'ដកទាំងអស់',
+                grp_btn_clean: '🧹 ដកក្រុមផ្ញើមិនបាន',
+                starter_title: '🌐 ឃ្លាំងក្រុមដំបូង + ចូលក្រុមស្វ័យប្រវត្តិ',
+                starter_sub: 'ជ្រើសរើសក្រុមពីឃ្លាំង ហើយឱ្យបូតចូលក្រុមម្តងមួយៗដោយពន្យារពេលសុវត្ថិភាព។',
+                starter_btn_refresh: '🔄 ផ្ទុកឡើងវិញ',
+                starter_btn_join: '🚀 ចាប់ផ្តើមចូលក្រុមស្វ័យប្រវត្តិ',
+                starter_btn_stop: '■ បញ្ឈប់ការចូលក្រុម',
+                starter_live_title: '⚡ ស្ថានភាពចូលក្រុមស្វ័យប្រវត្តិ (Safe Auto-Join)',
+                aj_joined: 'ចូលថ្មីជោគជ័យ',
+                aj_already: 'មានស្រាប់ហើយ',
+                aj_failed: 'បរាជ័យ',
+                aj_remain: 'នៅសល់',
+                aj_speed_safe: '🛡️ ល្បឿនសុវត្ថិភាព (45–95 វិ)',
+                aj_speed_ultra: '🐢 គណនីថ្មីសុវត្ថិភាពខ្ពស់ (75–150 វិ)',
+                aj_autoselect: '☑️ ធីកក្រុមដែលទើបចូលថ្មីសម្រាប់ផ្ញើស្វ័យប្រវត្តិ',
+                starter_search_ph: '🔍 ស្វែងរកក្រុម ឬប្រភេទ...',
+                starter_loading: 'កំពុងផ្ទុកឃ្លាំងក្រុមដំបូង...',
+                starter_empty: 'មិនទាន់មានក្រុមក្នុងឃ្លាំងទេ (Admin អាចបន្ថែមក្នុងផ្ទាំង 👑 Admin)។',
+                cat_all: 'ទាំងអស់',
+                selected_prefix: 'បានជ្រើស',
+                queue_title: '⚡ ស្ថានភាពជួរផ្ញើផ្ទាល់ (Live Queue)',
+                queue_sub: 'ប្រព័ន្ធប្តូរសារ/អាល់ប៊ុម និងពន្យារពេលដោយស្វ័យប្រវត្តិ។',
+                queue_current_label: 'ស្ថានភាពបច្ចុប្បន្ន៖',
+                q_stat_sent: 'ផ្ញើជោគជ័យ',
+                q_stat_failed: 'ផ្ញើមិនបាន',
+                q_stat_remain: 'នៅសល់ក្នុងជួរ',
+                q_stat_delay: 'រាប់ថយក្រោយ',
+                q_logs_title: '📜 ប្រវត្តិការផ្ញើ (50 ចុងក្រោយ)',
+                q_btn_reset: '🔄 ចាប់ផ្តើមជួរឡើងវិញ',
+                q_btn_refresh: '🔄 ផ្ទុកឡើងវិញ',
+                pricing_title: '💎 កញ្ចប់តម្លៃ TeleAuto PRO VIP',
+                pricing_sub: 'ជ្រើសរើសកញ្ចប់ដើម្បីទាក់ទង Admin @huimin168 ភ្លាមៗ។',
+                pass_title: '🔐 ប្តូរពាក្យសម្ងាត់ចូលប្រព័ន្ធ',
+                pass_sub: 'កំណត់ពាក្យសម្ងាត់ថ្មី (យ៉ាងតិច 6 តួអក្សរ)។',
+                pass_btn_save: '💾 រក្សាទុកពាក្យសម្ងាត់ថ្មី',
+                tut_heading: '🎬 របៀបប្រើរហ័ស 4 ជំហាន',
+                tut_sub: 'មើលឧទាហរណ៍ហើយចុចប៊ូតុងទៅអនុវត្តភ្លាមៗ។',
+                alert_need_license: '⚠️ សូមបើកសិទ្ធិសាកល្បង 1 ថ្ងៃ ឬកញ្ចប់ VIP ជាមុនសិន។',
+                alert_select_starter: 'សូមធីកជ្រើសរើសក្រុមយ៉ាងតិច 1 ជាមុនសិន។',
+                confirm_auto_join: 'បញ្ជាក់ការចាប់ផ្តើមចូលក្រុមស្វ័យប្រវត្តិ ចំនួនក្រុម៖'
+            }
+        };
+
+        let currentAppLang = localStorage.getItem('teleauto_lang') || 'th';
+
+        function appT(key) {
+            const d = APP_I18N[currentAppLang] || APP_I18N.th;
+            return d[key] || (APP_I18N.th[key] || key);
+        }
+
+        function setAppLanguage(lang) {
+            const validLang = APP_I18N[lang] ? lang : 'th';
+            currentAppLang = validLang;
+            localStorage.setItem('teleauto_lang', validLang);
+
+            ['lpLangSelect', 'appLangSelectDesktop', 'appLangSelectMobile', 'authLangSelect'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el && el.value !== validLang) el.value = validLang;
+            });
+
+            // 1. แปลหน้าแรก Landing Page (Bento Grid)
+            const lpDict = LP_I18N[validLang] || LP_I18N.th;
+            document.querySelectorAll('#landingPage [data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (lpDict[key]) el.innerText = lpDict[key];
+            });
+
+            // 2. แปลหน้าแดชบอร์ดด้านในทั้งหมด (Sidebar, Top Bar, Cards, Options, Buttons)
+            const appDict = APP_I18N[validLang] || APP_I18N.th;
+            document.querySelectorAll('[data-app-i18n]').forEach(el => {
+                const key = el.getAttribute('data-app-i18n');
+                if (appDict[key]) el.innerText = appDict[key];
+            });
+            document.querySelectorAll('[data-app-i18n-ph]').forEach(el => {
+                const key = el.getAttribute('data-app-i18n-ph');
+                if (appDict[key]) el.setAttribute('placeholder', appDict[key]);
+            });
+            updateStarterSelectedCounter();
+        }
+
 
         window.onload = () => {
             initTelegramMiniApp();
