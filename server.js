@@ -4071,12 +4071,23 @@ app.post('/api/stop', authenticateUser, async (req, res) => {
 const memStarterGroups = []; // Fallback cache / synced from starter_groups table
 const userAutoJoinJobs = new Map(); // userId -> live auto-join state
 let starterTableReady = true;
+let starterTableRetryAfter = 0;
 let starterTableWarned = false;
+
+function canUseStarterTable() {
+    if (starterTableReady) return true;
+    if (Date.now() >= starterTableRetryAfter) {
+        starterTableReady = true;
+        return true;
+    }
+    return false;
+}
 
 function handleStarterTableError(err, ctx) {
     const msg = String((err && err.message) || '');
     if (msg.includes('starter_groups') && (msg.includes('does not exist') || msg.includes('schema cache'))) {
         starterTableReady = false;
+        starterTableRetryAfter = Date.now() + 60 * 1000;
         if (!starterTableWarned) {
             starterTableWarned = true;
             console.warn('⚠️ ยังไม่พบตาราง starter_groups ใน Supabase — ระบบจะเก็บคลังกลุ่มชั่วคราวใน RAM จนกว่าจะรัน SQL');
@@ -4091,38 +4102,89 @@ function parseTelegramInvite(rawInput) {
     let s = String(rawInput || '').trim();
     if (!s) return null;
 
+    // ตัดอักขระครอบหรือเครื่องหมายวรรคตอนหัว-ท้ายที่ติดมาตอนก๊อปวาง
+    s = s.replace(/^[<(\["'`\s]+|[>)\]"'`,.;!\s]+$/g, '');
+    if (!s) return null;
+
     // รองรับ @username
     if (/^@[a-zA-Z][a-zA-Z0-9_]{3,64}$/.test(s)) {
         const uname = s.slice(1);
         return { type: 'username', username: uname, normalized: `https://t.me/${uname}` };
     }
 
-    // ตัด query string หรือเครื่องหมายปิดท้ายที่ไม่จำเป็น
-    s = s.replace(/\s+/g, '');
-    s = s.replace(/^http:\/\//i, 'https://');
-    if (/^(t\.me|telegram\.me)\//i.test(s)) {
-        s = 'https://' + s;
+    // ถ้ามี URL แทรกอยู่ในข้อความ ให้ดึงเฉพาะส่วน URL Telegram ออกมา
+    const urlExtract = s.match(/(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s"'<>)\]]+/i);
+    if (urlExtract) {
+        s = urlExtract[0];
     }
 
+    s = s.replace(/\s+/g, '');
+    s = s.replace(/^http:\/\//i, 'https://');
+    s = s.replace(/^https:\/\/www\./i, 'https://');
+    if (/^(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\//i.test(s)) {
+        s = 'https://' + s.replace(/^www\./i, '');
+    }
+
+    // ตัด query string (?...) และ fragment (#...) ออก
+    s = s.split('?')[0].split('#')[0].replace(/\/+$/, '');
+
     // ลิงก์เชิญส่วนตัว: t.me/+HASH หรือ t.me/joinchat/HASH
-    let m = s.match(/^https:\/\/(?:t\.me|telegram\.me)\/(?:\+|joinchat\/)([a-zA-Z0-9_-]{8,64})\/?$/i);
+    let m = s.match(/^https:\/\/(?:t\.me|telegram\.me|telegram\.dog)\/(?:\+|joinchat\/)([a-zA-Z0-9_=-]{8,64})$/i);
     if (m) {
         return { type: 'invite', hash: m[1], normalized: `https://t.me/+${m[1]}` };
     }
 
-    // ลิงก์สาธารณะ: t.me/username
-    m = s.match(/^https:\/\/(?:t\.me|telegram\.me)\/([a-zA-Z][a-zA-Z0-9_]{3,64})\/?$/i);
+    // ลิงก์สาธารณะ: t.me/username หรือ t.me/username/123 (ลิงก์โพสต์ในกลุ่ม)
+    m = s.match(/^https:\/\/(?:t\.me|telegram\.me|telegram\.dog)\/([a-zA-Z][a-zA-Z0-9_]{3,64})(?:\/\d+)?$/i);
     if (m) {
         const uname = m[1];
-        if (['joinchat', 'addlist', 'c', 's', 'share'].includes(uname.toLowerCase())) return null;
+        if (['joinchat', 'addlist', 'c', 's', 'share', 'iv', 'proxy', 'socks', 'addstickers', 'addemoji', 'bg', 'boost'].includes(uname.toLowerCase())) {
+            return null;
+        }
         return { type: 'username', username: uname, normalized: `https://t.me/${uname}` };
     }
 
     return null;
 }
 
+function parseCustomInviteLines(rawText) {
+    const lines = String(rawText || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const items = [];
+    const seen = new Set();
+
+    for (const line of lines) {
+        const parts = line.split('|').map(p => p.trim());
+        let rawLink = '';
+        let customTitle = '';
+
+        if (parts.length === 1) {
+            rawLink = parts[0];
+        } else if (parseTelegramInvite(parts[0])) {
+            rawLink = parts[0];
+            customTitle = parts[1] || '';
+        } else {
+            customTitle = parts[0] || '';
+            rawLink = parts[1] || '';
+        }
+
+        const parsed = parseTelegramInvite(rawLink);
+        if (!parsed) continue;
+        const key = parsed.normalized.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        items.push({
+            id: `custom_${items.length + 1}`,
+            title: (customTitle || (parsed.type === 'username' ? `@${parsed.username}` : `กลุ่มลิงก์เชิญ (${parsed.hash.slice(0, 6)}…)`)).slice(0, 120),
+            invite_link: parsed.normalized,
+            category: 'ลิงก์ของฉัน'
+        });
+    }
+    return items;
+}
+
 async function loadStarterGroupsList() {
-    if (starterTableReady) {
+    if (canUseStarterTable()) {
         try {
             const { data, error } = await supabase
                 .from('starter_groups')
@@ -4132,6 +4194,7 @@ async function loadStarterGroupsList() {
             if (error) {
                 handleStarterTableError(error, 'loadStarterGroupsList');
             } else if (Array.isArray(data)) {
+                starterTableReady = true;
                 memStarterGroups.length = 0;
                 for (const row of data) memStarterGroups.push(row);
             }
@@ -4146,26 +4209,45 @@ function getAutoJoinStatusPayload(userId) {
         return {
             isRunning: false,
             joined: 0,
+            requested: 0,
             alreadyJoined: 0,
             failed: 0,
             remaining: 0,
             total: 0,
             currentGroup: '-',
             nextDelay: 0,
-            speedMode: 'safe'
+            speedMode: 'safe',
+            accountPhone: null,
+            recentResults: []
         };
     }
     return {
         isRunning: Boolean(job.isRunning),
         joined: job.joined || 0,
+        requested: job.requested || 0,
         alreadyJoined: job.alreadyJoined || 0,
         failed: job.failed || 0,
         remaining: Array.isArray(job.targets) ? job.targets.length : 0,
         total: job.total || 0,
         currentGroup: job.currentGroup || '-',
         nextDelay: job.nextDelay || 0,
-        speedMode: job.speedMode || 'safe'
+        speedMode: job.speedMode || 'safe',
+        accountPhone: job.accountPhone || null,
+        recentResults: Array.isArray(job.recentResults) ? job.recentResults.slice(0, 25) : []
     };
+}
+
+function pushAutoJoinResult(jobState, entry) {
+    if (!Array.isArray(jobState.recentResults)) jobState.recentResults = [];
+    jobState.recentResults.unshift({
+        title: String(entry.title || '-').slice(0, 90),
+        status: entry.status || 'info', // 'joined' | 'requested' | 'already' | 'failed'
+        note: String(entry.note || '').slice(0, 140),
+        time: new Date().toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    });
+    if (jobState.recentResults.length > 30) {
+        jobState.recentResults.length = 30;
+    }
 }
 
 function extractChatFromJoinResult(result, fallbackTitle) {
@@ -4175,6 +4257,9 @@ function extractChatFromJoinResult(result, fallbackTitle) {
         if (!chat || !chat.id) return null;
         let rawId = String(chat.id);
         const cls = chat.className || '';
+        const isBroadcast = Boolean(chat.broadcast === true && !chat.megagroup);
+        const canSend = !(chat.defaultBannedRights && chat.defaultBannedRights.sendMessages);
+
         // รูปแบบ ID ของ Telethon / GramJS Dialog: Channel/Supergroup จะนำหน้าด้วย -100, Basic Chat นำหน้าด้วย -
         if (cls === 'Channel' || cls === 'ChannelForbidden') {
             if (!rawId.startsWith('-100')) rawId = `-100${rawId.replace(/^-/, '')}`;
@@ -4183,16 +4268,36 @@ function extractChatFromJoinResult(result, fallbackTitle) {
         }
         return {
             group_id: rawId,
-            group_name: chat.title || fallbackTitle || 'กลุ่มไม่มีชื่อ'
+            group_name: chat.title || fallbackTitle || 'กลุ่มไม่มีชื่อ',
+            isBroadcast,
+            canSend
         };
     } catch (e) {
         return null;
     }
 }
 
+function formatAutoJoinErrorThai(errMsg) {
+    const msg = String(errMsg || '');
+    const upper = msg.toUpperCase();
+    if (upper.includes('INVITE_HASH_EXPIRED')) return 'ลิงก์เชิญหมดอายุแล้ว';
+    if (upper.includes('INVITE_HASH_INVALID') || upper.includes('INVITE_HASH_EMPTY')) return 'ลิงก์เชิญไม่ถูกต้องหรือถูกยกเลิกแล้ว';
+    if (upper.includes('USER_CHANNELS_TOO_MUCH') || upper.includes('CHANNELS_TOO_MUCH')) return 'บัญชีนี้เข้ากลุ่มครบขีดจำกัดสูงสุดของ Telegram แล้ว';
+    if (upper.includes('USERNAME_NOT_OCCUPIED') || upper.includes('USERNAME_INVALID')) return 'ไม่พบชื่อกลุ่มนี้บน Telegram';
+    if (upper.includes('USER_BANNED_IN_CHANNEL') || upper.includes('CHANNEL_PRIVATE')) return 'บัญชีถูกจำกัดสิทธิ์หรือถูกแบนในกลุ่มนี้';
+    if (upper.includes('USERS_TOO_MUCH')) return 'กลุ่มนี้สมาชิกเต็มแล้ว ไม่สามารถเข้าเพิ่มได้';
+    if (upper.includes('INVITE_REQUEST_SENT')) return 'ส่งคำขอเข้ากลุ่มแล้ว (รอแอดมินกลุ่มอนุมัติ)';
+    if (upper.includes('AUTH_KEY_UNREGISTERED') || upper.includes('SESSION_REVOKED') || upper.includes('USER_DEACTIVATED')) return 'เซสชัน Telegram หลุด กรุณาเชื่อมต่อ OTP ใหม่';
+    if (upper.includes('PEER_ID_INVALID') || upper.includes('CHANNEL_INVALID')) return 'ลิงก์ไม่ใช่กลุ่มสาธารณะที่เปิดให้เข้าร่วมได้';
+    return msg || 'เข้ากลุ่มไม่สำเร็จ';
+}
+
 app.get('/api/starter-groups', authenticateUser, async (req, res) => {
     try {
-        const groups = await loadStarterGroupsList();
+        const [groups, activeAcc] = await Promise.all([
+            loadStarterGroupsList(),
+            getActiveTelegramAccount(req.user.id).catch(() => null)
+        ]);
         const categories = [...new Set(groups.map(g => (g.category || 'ทั่วไป').trim()).filter(Boolean))];
         return res.json({
             success: true,
@@ -4200,6 +4305,7 @@ app.get('/api/starter-groups', authenticateUser, async (req, res) => {
             totalCount: groups.length,
             categories,
             groups,
+            activeAccount: activeAcc ? { phone: activeAcc.phone, first_name: activeAcc.first_name || 'Telegram User' } : null,
             autoJoinStatus: getAutoJoinStatusPayload(req.user.id)
         });
     } catch (err) {
@@ -4287,7 +4393,7 @@ app.post('/api/admin/starter-groups', authenticateUser, requireAdmin, async (req
     const cleanBatch = Array.from(uniqueByLink.values());
 
     try {
-        if (starterTableReady) {
+        if (canUseStarterTable()) {
             const { error } = await supabase
                 .from('starter_groups')
                 .upsert(cleanBatch, { onConflict: 'invite_link' });
@@ -4322,7 +4428,7 @@ app.delete('/api/admin/starter-groups/:id', authenticateUser, requireAdmin, asyn
     if (!id) return res.status(400).json({ success: false, error: 'ไม่พบรหัสกลุ่มที่ต้องการลบ' });
 
     try {
-        if (starterTableReady) {
+        if (canUseStarterTable()) {
             const { error } = await supabase.from('starter_groups').delete().eq('id', id);
             if (error && !handleStarterTableError(error, 'delete starter_groups')) {
                 throw error;
@@ -4357,10 +4463,17 @@ app.post('/api/starter-groups/auto-join/start', authenticateUser, requireActiveL
         return res.status(400).json({ success: false, error: 'ระบบกำลังทยอยเข้ากลุ่มอยู่แล้ว กรุณารอให้เสร็จหรือกดหยุดก่อนครับ' });
     }
 
-    const { groupIds, speedMode, autoSelectJoined } = req.body || {};
+    const { groupIds, customLinksText, speedMode, autoSelectJoined } = req.body || {};
     const selectedIds = Array.isArray(groupIds) ? groupIds.map(String).filter(Boolean) : [];
-    if (selectedIds.length === 0) {
-        return res.status(400).json({ success: false, error: 'กรุณาติ๊กเลือกกลุ่มจากคลังเริ่มต้นอย่างน้อย 1 กลุ่มก่อนเริ่มทยอยเข้ากลุ่ม' });
+    const customTargets = typeof customLinksText === 'string' && customLinksText.trim()
+        ? parseCustomInviteLines(customLinksText)
+        : [];
+
+    if (selectedIds.length === 0 && customTargets.length === 0) {
+        return res.status(400).json({
+            success: false,
+            error: 'กรุณาติ๊กเลือกกลุ่มจากคลังเริ่มต้น หรือวางลิงก์กลุ่ม Telegram อย่างน้อย 1 กลุ่มก่อนเริ่มทยอยเข้ากลุ่ม'
+        });
     }
 
     const mode = speedMode === 'ultra_safe' ? 'ultra_safe' : 'safe';
@@ -4368,20 +4481,38 @@ app.post('/api/starter-groups/auto-join/start', authenticateUser, requireActiveL
 
     try {
         const account = await getActiveTelegramAccount(userId);
-
         if (!account) {
             return res.status(400).json({ success: false, error: 'กรุณาเชื่อมต่อบัญชี Telegram ก่อนใช้งานระบบทยอยเข้ากลุ่มอัตโนมัติ' });
         }
 
-        const allStarter = await loadStarterGroupsList();
-        const idSet = new Set(selectedIds);
-        let targets = allStarter.filter(g => idSet.has(String(g.id)));
+        const jobAccountPhone = normalizePhoneNumber(account.phone);
+        const combinedMap = new Map();
+
+        if (selectedIds.length > 0) {
+            const allStarter = await loadStarterGroupsList();
+            const idSet = new Set(selectedIds);
+            for (const g of allStarter) {
+                if (idSet.has(String(g.id))) {
+                    const p = parseTelegramInvite(g.invite_link);
+                    const key = (p ? p.normalized : String(g.invite_link || g.id)).toLowerCase();
+                    if (!combinedMap.has(key)) combinedMap.set(key, g);
+                }
+            }
+        }
+
+        for (const cg of customTargets) {
+            const key = cg.invite_link.toLowerCase();
+            if (!combinedMap.has(key)) combinedMap.set(key, cg);
+        }
+
+        let targets = Array.from(combinedMap.values());
         if (targets.length === 0) {
-            return res.status(400).json({ success: false, error: 'ไม่พบกลุ่มที่เลือกในคลังเริ่มต้น' });
+            return res.status(400).json({ success: false, error: 'ไม่พบลิงก์กลุ่ม Telegram ที่ถูกต้อง (รองรับ https://t.me/..., https://t.me/+... หรือ @username)' });
         }
 
         // จำกัดสูงสุด 50 กลุ่มต่อรอบเพื่อป้องกัน Telegram จำกัดสิทธิ์การเข้ากลุ่มถี่เกินไป
         const MAX_JOIN_PER_BATCH = 50;
+        const truncatedCount = Math.max(0, targets.length - MAX_JOIN_PER_BATCH);
         if (targets.length > MAX_JOIN_PER_BATCH) {
             targets = targets.slice(0, MAX_JOIN_PER_BATCH);
         }
@@ -4391,183 +4522,375 @@ app.post('/api/starter-groups/auto-join/start', authenticateUser, requireActiveL
             targets: shuffleArray(targets),
             total: targets.length,
             joined: 0,
+            requested: 0,
             alreadyJoined: 0,
             failed: 0,
-            currentGroup: 'กำลังเตรียมเชื่อมต่อ Telegram...',
+            currentGroup: `กำลังสแกนรายชื่อกลุ่มเดิมของบัญชี ${account.first_name || ''} (${jobAccountPhone})...`,
             nextDelay: 0,
             speedMode: mode,
-            autoSelectJoined: shouldAutoSelect
+            autoSelectJoined: shouldAutoSelect,
+            accountPhone: jobAccountPhone,
+            recentResults: []
         };
         userAutoJoinJobs.set(userId, jobState);
 
-        pushAdminNotification('🌐 เริ่มทยอยเข้ากลุ่มอัตโนมัติ', `ผู้ใช้ ${uname} เริ่ม Safe Auto-Join จำนวน ${targets.length} กลุ่ม (${mode})`);
+        pushAdminNotification('🌐 เริ่มทยอยเข้ากลุ่มอัตโนมัติ', `ผู้ใช้ ${uname} (${jobAccountPhone}) เริ่ม Safe Auto-Join จำนวน ${targets.length} กลุ่ม (${mode})`);
 
-        // รัน Worker เบื้องหลังแบบสุ่มเวลาเนียนเหมือนคนกดเข้ากลุ่มเอง
+        // ฟังก์ชันช่วยบันทึกกลุ่มเข้าฐานข้อมูลเฉพาะเมื่อยังเป็นบัญชีเดิมและเป็นกลุ่มที่โพสต์ได้จริง
+        async function safeUpsertJoinedGroup(chatInfo) {
+            if (!chatInfo || !chatInfo.group_id || chatInfo.isBroadcast) return false;
+            const liveAcc = await getActiveTelegramAccount(userId).catch(() => null);
+            if (!liveAcc || normalizePhoneNumber(liveAcc.phone) !== jobAccountPhone) {
+                jobState.isRunning = false;
+                jobState.currentGroup = '- หยุดทยอยเข้ากลุ่มอัตโนมัติเนื่องจากมีการสลับบัญชี Telegram -';
+                return false;
+            }
+            const selectFlag = Boolean(shouldAutoSelect && chatInfo.canSend);
+            await supabase.from('groups').upsert({
+                user_id: userId,
+                group_id: chatInfo.group_id,
+                group_name: chatInfo.group_name,
+                is_selected: selectFlag,
+                updated_at: new Date()
+            }, { onConflict: 'user_id,group_id' });
+            return selectFlag;
+        }
+
+        // รัน Worker เบื้องหลังแบบสุ่มเวลาเนียน + เช็กกลุ่มเดิมล่วงหน้าไม่ยิงซ้ำ
         (async () => {
-            const client = new TelegramClient(
-                new StringSession(account.session_string),
-                TELEGRAM_API_ID,
-                TELEGRAM_API_HASH,
-                { connectionRetries: 5 }
-            );
-
+            let reconnectAttempts = 0;
             let joinedBurst = 0;
-            const burstLimit = mode === 'ultra_safe' ? randInt(4, 6) : randInt(6, 9);
+            let burstLimit = mode === 'ultra_safe' ? randInt(4, 6) : randInt(6, 9);
 
-            try {
-                await client.connect();
-                await setAccountOnlineStatus(client, true);
+            while (jobState.isRunning && jobState.targets.length > 0 && !isServerShuttingDown) {
+                const liveAccCheck = await getActiveTelegramAccount(userId).catch(() => null);
+                if (!liveAccCheck || normalizePhoneNumber(liveAccCheck.phone) !== jobAccountPhone) {
+                    jobState.isRunning = false;
+                    jobState.currentGroup = '- หยุดทยอยเข้ากลุ่มอัตโนมัติเนื่องจากบัญชี Telegram ถูกเปลี่ยนหรือตัดการเชื่อมต่อ -';
+                    break;
+                }
 
-                while (jobState.isRunning && jobState.targets.length > 0 && !isServerShuttingDown) {
-                    const target = jobState.targets.shift();
-                    const parsed = parseTelegramInvite(target.invite_link);
-                    if (!parsed) {
-                        jobState.failed++;
-                        continue;
+                const client = new TelegramClient(
+                    new StringSession(account.session_string),
+                    TELEGRAM_API_ID,
+                    TELEGRAM_API_HASH,
+                    { connectionRetries: 5 }
+                );
+
+                let shouldRetryReconnect = false;
+
+                try {
+                    await client.connect();
+                    await setAccountOnlineStatus(client, true);
+
+                    // สแกนรายชื่อกลุ่มที่บัญชีนี้อยู่แล้วล่วงหน้า 1 ครั้ง เพื่อข้ามกลุ่มที่อยู่แล้วทันทีโดยไม่ต้องยิง API Join ซ้ำ
+                    const existingByUsername = new Map();
+                    const existingById = new Map();
+                    try {
+                        const existingDialogs = await client.getDialogs({});
+                        for (const d of existingDialogs) {
+                            const ent = d && d.entity;
+                            if (!ent || d.isUser) continue;
+                            const isBroadcast = Boolean(d.isChannel && ent.broadcast === true && !ent.megagroup);
+                            const canSend = !(ent.defaultBannedRights && ent.defaultBannedRights.sendMessages);
+                            const info = {
+                                group_id: String(d.id),
+                                group_name: d.title || ent.title || 'กลุ่มไม่มีชื่อ',
+                                isBroadcast,
+                                canSend
+                            };
+                            existingById.set(info.group_id, info);
+                            if (ent.username) {
+                                existingByUsername.set(String(ent.username).toLowerCase(), info);
+                            }
+                        }
+                    } catch (dlgErr) {
+                        console.warn('Auto-join dialog prescan warning:', dlgErr.message);
                     }
 
-                    jobState.currentGroup = `กำลังเข้ากลุ่ม: ${target.title}`;
-
-                    try {
-                        let joinRes = null;
-                        if (parsed.type === 'invite') {
-                            joinRes = await client.invoke(new Api.messages.ImportChatInvite({ hash: parsed.hash }));
-                        } else {
-                            joinRes = await client.invoke(new Api.channels.JoinChannel({ channel: parsed.username }));
+                    while (jobState.isRunning && jobState.targets.length > 0 && !isServerShuttingDown) {
+                        const target = jobState.targets.shift();
+                        const parsed = parseTelegramInvite(target.invite_link);
+                        if (!parsed) {
+                            jobState.failed++;
+                            pushAutoJoinResult(jobState, { title: target.title, status: 'failed', note: 'รูปแบบลิงก์ไม่ถูกต้อง' });
+                            continue;
                         }
 
-                        jobState.joined++;
-                        joinedBurst++;
+                        jobState.currentGroup = `กำลังตรวจสอบและเข้ากลุ่ม: ${target.title}`;
+                        let didRealJoinApi = false;
 
-                        const chatInfo = extractChatFromJoinResult(joinRes, target.title);
-                        if (chatInfo) {
-                            await supabase.from('groups').upsert({
-                                user_id: userId,
-                                group_id: chatInfo.group_id,
-                                group_name: chatInfo.group_name,
-                                is_selected: shouldAutoSelect,
-                                updated_at: new Date()
-                            }, { onConflict: 'user_id,group_id' });
-                        }
-
-                        await supabase.from('execution_logs').insert({
-                            user_id: userId,
-                            group_name: `AUTO-JOIN: ${target.title}`,
-                            status: 'success',
-                            message: `✅ เข้ากลุ่ม "${target.title}" สำเร็จ${shouldAutoSelect ? ' (เพิ่มเข้ารายการยิงอัตโนมัติแล้ว)' : ''}`
-                        });
-                    } catch (joinErr) {
-                        const msg = String(joinErr.message || joinErr.errorMessage || '');
-                        const upper = msg.toUpperCase();
-                        const floodSec = parseFloodWaitSeconds(joinErr);
-
-                        if (upper.includes('USER_ALREADY_PARTICIPANT')) {
-                            jobState.alreadyJoined++;
+                        try {
                             if (parsed.type === 'username') {
-                                try {
-                                    const ent = await client.getEntity(parsed.username);
-                                    const chatInfo = extractChatFromJoinResult({ chats: [ent] }, target.title);
-                                    if (chatInfo) {
-                                        await supabase.from('groups').upsert({
+                                const unameLower = parsed.username.toLowerCase();
+                                const alreadyInfo = existingByUsername.get(unameLower);
+
+                                if (alreadyInfo) {
+                                    if (alreadyInfo.isBroadcast) {
+                                        jobState.failed++;
+                                        pushAutoJoinResult(jobState, { title: alreadyInfo.group_name, status: 'failed', note: 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้' });
+                                    } else {
+                                        jobState.alreadyJoined++;
+                                        const added = await safeUpsertJoinedGroup(alreadyInfo);
+                                        const note = added ? 'อยู่ในกลุ่มนี้แล้ว (เพิ่มเข้ารายการยิงแล้ว)' : 'อยู่ในกลุ่มนี้แล้ว';
+                                        pushAutoJoinResult(jobState, { title: alreadyInfo.group_name, status: 'already', note });
+                                        await supabase.from('execution_logs').insert({
                                             user_id: userId,
-                                            group_id: chatInfo.group_id,
-                                            group_name: chatInfo.group_name,
-                                            is_selected: shouldAutoSelect,
-                                            updated_at: new Date()
-                                        }, { onConflict: 'user_id,group_id' });
+                                            group_name: `AUTO-JOIN: ${alreadyInfo.group_name}`,
+                                            status: 'success',
+                                            message: `ℹ️ ${note}`
+                                        });
                                     }
-                                } catch (e) {}
-                            }
-                            await supabase.from('execution_logs').insert({
-                                user_id: userId,
-                                group_name: `AUTO-JOIN: ${target.title}`,
-                                status: 'success',
-                                message: `ℹ️ อยู่ในกลุ่ม "${target.title}" อยู่แล้ว`
-                            });
-                        } else if (upper.includes('INVITE_REQUEST_SENT')) {
-                            jobState.joined++;
-                            joinedBurst++;
-                            await supabase.from('execution_logs').insert({
-                                user_id: userId,
-                                group_name: `AUTO-JOIN: ${target.title}`,
-                                status: 'success',
-                                message: `📨 ส่งคำขอเข้ากลุ่ม "${target.title}" แล้ว (รอแอดมินกลุ่มอนุมัติ)`
-                            });
-                        } else if (floodSec !== null) {
-                            jobState.targets.unshift(target);
-                            if (floodSec <= 300) {
-                                const cool = floodSec + randInt(15, 35);
-                                jobState.currentGroup = `🛡️ ติด FloodWait (${floodSec} วิ) • พักคูลดาวน์ ${cool} วิ ก่อนเข้ากลุ่มต่อ`;
-                                await sleepInterruptible(cool, jobState);
-                                continue;
+                                } else {
+                                    // แก้ปัญหา GramJS: resolve entity จริงก่อนกด Join เพื่อตรวจสอบว่าเป็นกลุ่มจริง ไม่ใช่บอท/คน/ช่องประกาศ
+                                    const entity = await client.getEntity(parsed.username);
+                                    const cls = (entity && entity.className) || '';
+                                    if (cls === 'User' || cls === 'UserEmpty') {
+                                        jobState.failed++;
+                                        pushAutoJoinResult(jobState, { title: target.title, status: 'failed', note: 'ลิงก์นี้เป็นบัญชีผู้ใช้หรือบอท ไม่ใช่กลุ่ม' });
+                                        await supabase.from('execution_logs').insert({
+                                            user_id: userId,
+                                            group_name: `AUTO-JOIN: ${target.title}`,
+                                            status: 'error',
+                                            message: `❌ ข้าม "${target.title}": ลิงก์นี้เป็นบัญชีผู้ใช้หรือบอท ไม่ใช่กลุ่ม`
+                                        });
+                                    } else if (cls === 'Channel' && entity.broadcast === true && !entity.megagroup) {
+                                        jobState.failed++;
+                                        pushAutoJoinResult(jobState, { title: entity.title || target.title, status: 'failed', note: 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้' });
+                                        await supabase.from('execution_logs').insert({
+                                            user_id: userId,
+                                            group_name: `AUTO-JOIN: ${entity.title || target.title}`,
+                                            status: 'error',
+                                            message: `❌ ข้าม "${entity.title || target.title}": เป็นช่องประกาศ (Channel) ไม่สามารถยิงโพสต์ได้`
+                                        });
+                                    } else {
+                                        const inputPeer = await client.getInputEntity(entity);
+                                        const joinRes = await client.invoke(new Api.channels.JoinChannel({ channel: inputPeer }));
+                                        didRealJoinApi = true;
+                                        jobState.joined++;
+                                        joinedBurst++;
+                                        reconnectAttempts = 0;
+
+                                        const chatInfo = extractChatFromJoinResult(joinRes, entity.title || target.title)
+                                            || extractChatFromJoinResult({ chats: [entity] }, target.title);
+                                        const added = await safeUpsertJoinedGroup(chatInfo);
+                                        const finalTitle = (chatInfo && chatInfo.group_name) || entity.title || target.title;
+                                        const note = added
+                                            ? 'เข้ากลุ่มสำเร็จ + เพิ่มเข้ารายการยิงแล้ว'
+                                            : (chatInfo && !chatInfo.canSend ? 'เข้ากลุ่มสำเร็จ (ห้องปิดสิทธิ์ส่งข้อความ จึงไม่ติ๊กยิง)' : 'เข้ากลุ่มสำเร็จ');
+                                        pushAutoJoinResult(jobState, { title: finalTitle, status: 'joined', note });
+                                        await supabase.from('execution_logs').insert({
+                                            user_id: userId,
+                                            group_name: `AUTO-JOIN: ${finalTitle}`,
+                                            status: 'success',
+                                            message: `✅ ${note}`
+                                        });
+                                    }
+                                }
                             } else {
+                                // ลิงก์เชิญส่วนตัว (+HASH / joinchat): เช็กก่อนด้วย CheckChatInvite เพื่อจับกรณีอยู่แล้ว/ช่องประกาศได้แม่นยำ
+                                const inviteInfo = await client.invoke(new Api.messages.CheckChatInvite({ hash: parsed.hash }));
+                                const invCls = (inviteInfo && inviteInfo.className) || '';
+
+                                if (invCls === 'ChatInviteAlready' && inviteInfo.chat) {
+                                    const chatInfo = extractChatFromJoinResult({ chats: [inviteInfo.chat] }, target.title);
+                                    if (chatInfo && chatInfo.isBroadcast) {
+                                        jobState.failed++;
+                                        pushAutoJoinResult(jobState, { title: chatInfo.group_name, status: 'failed', note: 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้' });
+                                    } else {
+                                        jobState.alreadyJoined++;
+                                        const added = await safeUpsertJoinedGroup(chatInfo);
+                                        const finalTitle = (chatInfo && chatInfo.group_name) || target.title;
+                                        const note = added ? 'อยู่ในกลุ่มนี้แล้ว (เพิ่มเข้ารายการยิงแล้ว)' : 'อยู่ในกลุ่มนี้แล้ว';
+                                        pushAutoJoinResult(jobState, { title: finalTitle, status: 'already', note });
+                                        await supabase.from('execution_logs').insert({
+                                            user_id: userId,
+                                            group_name: `AUTO-JOIN: ${finalTitle}`,
+                                            status: 'success',
+                                            message: `ℹ️ ${note}`
+                                        });
+                                    }
+                                } else if ((invCls === 'ChatInvite' || invCls === 'ChatInvitePeek') && inviteInfo.broadcast === true && !inviteInfo.megagroup && !inviteInfo.channel) {
+                                    jobState.failed++;
+                                    pushAutoJoinResult(jobState, { title: inviteInfo.title || target.title, status: 'failed', note: 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้' });
+                                } else if ((invCls === 'ChatInvite') && inviteInfo.broadcast === true && !inviteInfo.megagroup) {
+                                    jobState.failed++;
+                                    pushAutoJoinResult(jobState, { title: inviteInfo.title || target.title, status: 'failed', note: 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้' });
+                                } else {
+                                    const joinRes = await client.invoke(new Api.messages.ImportChatInvite({ hash: parsed.hash }));
+                                    didRealJoinApi = true;
+                                    jobState.joined++;
+                                    joinedBurst++;
+                                    reconnectAttempts = 0;
+
+                                    const chatInfo = extractChatFromJoinResult(joinRes, (inviteInfo && inviteInfo.title) || target.title);
+                                    const added = await safeUpsertJoinedGroup(chatInfo);
+                                    const finalTitle = (chatInfo && chatInfo.group_name) || (inviteInfo && inviteInfo.title) || target.title;
+                                    const note = added
+                                        ? 'เข้ากลุ่มสำเร็จ + เพิ่มเข้ารายการยิงแล้ว'
+                                        : (chatInfo && !chatInfo.canSend ? 'เข้ากลุ่มสำเร็จ (ห้องปิดสิทธิ์ส่งข้อความ จึงไม่ติ๊กยิง)' : 'เข้ากลุ่มสำเร็จ');
+                                    pushAutoJoinResult(jobState, { title: finalTitle, status: 'joined', note });
+                                    await supabase.from('execution_logs').insert({
+                                        user_id: userId,
+                                        group_name: `AUTO-JOIN: ${finalTitle}`,
+                                        status: 'success',
+                                        message: `✅ ${note}`
+                                    });
+                                }
+                            }
+                        } catch (joinErr) {
+                            const msg = String(joinErr.message || joinErr.errorMessage || '');
+                            const upper = msg.toUpperCase();
+                            const floodSec = parseFloodWaitSeconds(joinErr);
+
+                            if (upper.includes('USER_ALREADY_PARTICIPANT')) {
+                                jobState.alreadyJoined++;
+                                if (parsed.type === 'username') {
+                                    try {
+                                        const ent = await client.getEntity(parsed.username);
+                                        const chatInfo = extractChatFromJoinResult({ chats: [ent] }, target.title);
+                                        await safeUpsertJoinedGroup(chatInfo);
+                                    } catch (e) {}
+                                }
+                                pushAutoJoinResult(jobState, { title: target.title, status: 'already', note: 'อยู่ในกลุ่มนี้อยู่แล้ว' });
+                                await supabase.from('execution_logs').insert({
+                                    user_id: userId,
+                                    group_name: `AUTO-JOIN: ${target.title}`,
+                                    status: 'success',
+                                    message: `ℹ️ อยู่ในกลุ่ม "${target.title}" อยู่แล้ว`
+                                });
+                            } else if (upper.includes('INVITE_REQUEST_SENT')) {
+                                didRealJoinApi = true;
+                                jobState.requested++;
+                                joinedBurst++;
+                                reconnectAttempts = 0;
+                                pushAutoJoinResult(jobState, { title: target.title, status: 'requested', note: 'ส่งคำขอเข้ากลุ่มแล้ว (รอแอดมินกลุ่มอนุมัติ)' });
+                                await supabase.from('execution_logs').insert({
+                                    user_id: userId,
+                                    group_name: `AUTO-JOIN: ${target.title}`,
+                                    status: 'success',
+                                    message: `📨 ส่งคำขอเข้ากลุ่ม "${target.title}" แล้ว (รอแอดมินกลุ่มอนุมัติ)`
+                                });
+                            } else if (floodSec !== null) {
+                                jobState.targets.unshift(target);
+                                if (floodSec <= 600) {
+                                    const cool = floodSec + randInt(15, 40);
+                                    jobState.currentGroup = `🛡️ ติด FloodWait (${floodSec} วิ) • พักคูลดาวน์อัตโนมัติ ${cool} วิ แล้วเข้ากลุ่มต่อ`;
+                                    await setAccountOnlineStatus(client, false);
+                                    await sleepInterruptible(cool, jobState);
+                                    joinedBurst = 0;
+                                    if (jobState.isRunning) await setAccountOnlineStatus(client, true);
+                                    continue;
+                                } else {
+                                    jobState.isRunning = false;
+                                    jobState.currentGroup = `- หยุดอัตโนมัติเพราะ FloodWait นาน (${Math.ceil(floodSec / 60)} นาที) เพื่อเซฟบัญชี -`;
+                                    pushAutoJoinResult(jobState, { title: target.title, status: 'failed', note: `ติด FloodWait ${Math.ceil(floodSec / 60)} นาที (หยุดพักอัตโนมัติ)` });
+                                    await supabase.from('execution_logs').insert({
+                                        user_id: userId,
+                                        group_name: `AUTO-JOIN: ${target.title}`,
+                                        status: 'error',
+                                        message: `🛡️ หยุดทยอยเข้ากลุ่มอัตโนมัติเพราะ FloodWait ${floodSec} วิ`
+                                    });
+                                    break;
+                                }
+                            } else if (upper.includes('TIMEOUT') || upper.includes('DISCONNECTED')) {
+                                jobState.targets.unshift(target);
+                                if (reconnectAttempts < 2 && jobState.isRunning && !isServerShuttingDown) {
+                                    reconnectAttempts++;
+                                    shouldRetryReconnect = true;
+                                    jobState.currentGroup = `🔄 สัญญาณหลุดชั่วคราว • ต่อสายใหม่ใน 20 วิ (ครั้งที่ ${reconnectAttempts}/2)`;
+                                    await sleepInterruptible(20, jobState);
+                                    break;
+                                }
                                 jobState.isRunning = false;
-                                jobState.currentGroup = `- หยุดอัตโนมัติเพราะ FloodWait นาน (${Math.ceil(floodSec / 60)} นาที) เพื่อเซฟบัญชี -`;
+                                jobState.currentGroup = `- หยุดชั่วคราวเนื่องจากสัญญาณขาดหาย (${msg}) -`;
+                                break;
+                            } else {
+                                jobState.failed++;
+                                const readable = formatAutoJoinErrorThai(msg);
+                                pushAutoJoinResult(jobState, { title: target.title, status: 'failed', note: readable });
+
                                 await supabase.from('execution_logs').insert({
                                     user_id: userId,
                                     group_name: `AUTO-JOIN: ${target.title}`,
                                     status: 'error',
-                                    message: `🛡️ หยุดทยอยเข้ากลุ่มอัตโนมัติเพราะ FloodWait ${floodSec} วิ`
+                                    message: `❌ เข้ากลุ่ม "${target.title}" ไม่สำเร็จ: ${readable}`
                                 });
-                                break;
+
+                                if (
+                                    upper.includes('CHANNELS_TOO_MUCH') ||
+                                    upper.includes('AUTH_KEY_UNREGISTERED') ||
+                                    upper.includes('SESSION_REVOKED') ||
+                                    upper.includes('USER_DEACTIVATED')
+                                ) {
+                                    jobState.isRunning = false;
+                                    jobState.currentGroup = `- หยุดอัตโนมัติ: ${readable} -`;
+                                    break;
+                                }
                             }
-                        } else {
-                            jobState.failed++;
-                            let readable = msg;
-                            if (upper.includes('INVITE_HASH_EXPIRED')) readable = 'ลิงก์เชิญหมดอายุแล้ว';
-                            else if (upper.includes('INVITE_HASH_INVALID')) readable = 'ลิงก์เชิญไม่ถูกต้อง';
-                            else if (upper.includes('CHANNELS_TOO_MUCH')) readable = 'บัญชีนี้เข้ากลุ่มเต็มขีดจำกัดของ Telegram แล้ว';
-                            else if (upper.includes('USERNAME_NOT_OCCUPIED') || upper.includes('USERNAME_INVALID')) readable = 'ไม่พบชื่อกลุ่มนี้บน Telegram';
+                        }
 
-                            await supabase.from('execution_logs').insert({
-                                user_id: userId,
-                                group_name: `AUTO-JOIN: ${target.title}`,
-                                status: 'error',
-                                message: `❌ เข้ากลุ่ม "${target.title}" ไม่สำเร็จ: ${readable}`
-                            });
-
-                            if (upper.includes('CHANNELS_TOO_MUCH')) {
-                                jobState.isRunning = false;
-                                jobState.currentGroup = '- บัญชีเข้ากลุ่มครบขีดจำกัดของ Telegram แล้ว -';
-                                break;
+                        // พักหน่วงเวลาเฉพาะตามประเภทผลลัพธ์ (เข้าจริงค่อยพักยาว 45–150 วิ • อยู่แล้ว/ลิงก์เสียข้ามไวใน 1–5 วิ ไม่เสียเวลา!)
+                        if (jobState.targets.length > 0 && jobState.isRunning) {
+                            if (didRealJoinApi) {
+                                if (joinedBurst >= burstLimit) {
+                                    const breakSec = mode === 'ultra_safe' ? randInt(240, 420) : randInt(150, 270);
+                                    jobState.currentGroup = `☕ พักเบรกเซฟบัญชี ~${(breakSec / 60).toFixed(1)} นาที (หลังเข้ากลุ่มครบชุด ${joinedBurst} กลุ่ม)`;
+                                    await setAccountOnlineStatus(client, false);
+                                    await sleepInterruptible(breakSec, jobState);
+                                    joinedBurst = 0;
+                                    burstLimit = mode === 'ultra_safe' ? randInt(4, 6) : randInt(6, 9);
+                                    if (jobState.isRunning) await setAccountOnlineStatus(client, true);
+                                } else {
+                                    const waitSec = mode === 'ultra_safe' ? randInt(75, 150) : randInt(45, 95);
+                                    jobState.currentGroup = `⏳ พักสุ่ม ${waitSec} วิ เพื่อเซฟบัญชี (เหลืออีก ${jobState.targets.length} กลุ่ม)`;
+                                    await sleepInterruptible(waitSec, jobState);
+                                }
+                            } else {
+                                const quickSec = randInt(2, 4);
+                                jobState.currentGroup = `⚡ ข้ามไปกลุ่มถัดไปใน ${quickSec} วิ (เหลืออีก ${jobState.targets.length} กลุ่ม)`;
+                                await sleepInterruptible(quickSec, jobState);
                             }
                         }
                     }
 
-                    if (jobState.targets.length > 0 && jobState.isRunning) {
-                        if (joinedBurst >= burstLimit) {
-                            const breakSec = mode === 'ultra_safe' ? randInt(240, 420) : randInt(160, 280);
-                            jobState.currentGroup = `☕ พักเบรกเซฟบัญชี ~${(breakSec / 60).toFixed(1)} นาที (หลังเข้ากลุ่มครบชุด)`;
-                            await setAccountOnlineStatus(client, false);
-                            await sleepInterruptible(breakSec, jobState);
-                            joinedBurst = 0;
-                            if (jobState.isRunning) await setAccountOnlineStatus(client, true);
-                        } else {
-                            const waitSec = mode === 'ultra_safe' ? randInt(75, 150) : randInt(45, 95);
-                            jobState.currentGroup = `⏳ พักสุ่ม ${waitSec} วิ เพื่อเซฟบัญชี (เหลืออีก ${jobState.targets.length} กลุ่ม)`;
-                            await sleepInterruptible(waitSec, jobState);
-                        }
+                    await setAccountOnlineStatus(client, false);
+                } catch (err) {
+                    console.error(`Auto-join worker error for ${userId}:`, err.message);
+                    if (reconnectAttempts < 2 && jobState.isRunning && !isServerShuttingDown) {
+                        reconnectAttempts++;
+                        shouldRetryReconnect = true;
+                        jobState.currentGroup = `🔄 เชื่อมต่อ Telegram ไม่สำเร็จ • ลองใหม่ใน 25 วิ (ครั้งที่ ${reconnectAttempts}/2)`;
+                        await sleepInterruptible(25, jobState);
+                    } else {
+                        jobState.isRunning = false;
+                        jobState.currentGroup = `- เชื่อมต่อ Telegram ไม่สำเร็จ: ${formatAutoJoinErrorThai(err.message)} -`;
                     }
+                } finally {
+                    await client.disconnect().catch(() => {});
                 }
 
-                await setAccountOnlineStatus(client, false);
-            } catch (err) {
-                console.error(`Auto-join worker error for ${userId}:`, err.message);
-                jobState.currentGroup = `- เชื่อมต่อ Telegram ไม่สำเร็จ: ${err.message} -`;
-            } finally {
-                await client.disconnect().catch(() => {});
-                snapshotActiveAccountGroups(userId, account).catch(() => {});
-                if (jobState.isRunning) {
-                    jobState.isRunning = false;
-                    jobState.nextDelay = 0;
-                    jobState.currentGroup = `✅ ทยอยเข้ากลุ่มเสร็จสิ้น (เข้าใหม่ ${jobState.joined} • อยู่แล้ว ${jobState.alreadyJoined} • ไม่สำเร็จ ${jobState.failed})`;
-                }
+                if (!shouldRetryReconnect) break;
+            }
+
+            // ซิงก์การติ๊กกลุ่มแยกเก็บตามเบอร์เดิม (เฉพาะถ้ายังเป็นบัญชีเดียวกันอยู่)
+            const finalAcc = await getActiveTelegramAccount(userId).catch(() => null);
+            if (finalAcc && normalizePhoneNumber(finalAcc.phone) === jobAccountPhone) {
+                await snapshotActiveAccountGroups(userId, finalAcc).catch(() => {});
+            }
+
+            if (jobState.isRunning) {
+                jobState.isRunning = false;
+                jobState.nextDelay = 0;
+                const reqText = jobState.requested > 0 ? ` • รออนุมัติ ${jobState.requested}` : '';
+                jobState.currentGroup = `✅ ทยอยเข้ากลุ่มเสร็จสิ้น (เข้าใหม่ ${jobState.joined}${reqText} • อยู่แล้ว ${jobState.alreadyJoined} • ไม่สำเร็จ ${jobState.failed})`;
             }
         })();
 
+        const truncNote = truncatedCount > 0 ? ` (ตัดรอบนี้ไว้สูงสุด ${MAX_JOIN_PER_BATCH} กลุ่มเพื่อความปลอดภัย)` : '';
         return res.json({
             success: true,
-            message: `🚀 เริ่มระบบทยอยเข้ากลุ่มอัตโนมัติจำนวน ${targets.length} กลุ่มแล้ว (สุ่มหน่วงเวลาเซฟบัญชี ปิดหน้าจอได้เลย)`
+            message: `🚀 เริ่มระบบทยอยเข้ากลุ่มอัตโนมัติสำหรับเบอร์ ${jobAccountPhone} จำนวน ${targets.length} กลุ่มแล้ว${truncNote}`
         });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
@@ -4579,7 +4902,8 @@ app.post('/api/starter-groups/auto-join/stop', authenticateUser, (req, res) => {
     if (job) {
         job.isRunning = false;
         job.nextDelay = 0;
-        job.currentGroup = `- หยุดทยอยเข้ากลุ่มแล้ว (เข้าสำเร็จ ${job.joined} • อยู่แล้ว ${job.alreadyJoined}) -`;
+        const reqText = job.requested > 0 ? ` • รออนุมัติ ${job.requested}` : '';
+        job.currentGroup = `- หยุดทยอยเข้ากลุ่มแล้ว (เข้าสำเร็จ ${job.joined}${reqText} • อยู่แล้ว ${job.alreadyJoined}) -`;
     }
     return res.json({ success: true, message: '⏹ สั่งหยุดระบบทยอยเข้ากลุ่มเรียบร้อยแล้ว' });
 });
