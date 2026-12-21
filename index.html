@@ -3811,6 +3811,7 @@
         }
 
         let linkedAccountsCount = 0;
+        let isSwitchingTelegramAccount = false;
 
         async function loadUserAccounts() {
             if (!currentUser) return;
@@ -3839,6 +3840,10 @@
 
                 countBadge.innerText = accounts.length.toString();
 
+                const tableWarnBanner = (result.profilesTableReady === false)
+                    ? `<div style="margin-bottom: 10px; padding: 10px 13px; border-radius: 12px; font-size: 12px; line-height: 1.5; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); color: #b45309;">⚠️ <strong>ยังไม่พบตาราง telegram_account_profiles ใน Supabase</strong> — ตอนนี้ระบบจำการติ๊กแยกเบอร์ใน RAM ชั่วคราว (หากเซิร์ฟเวอร์รีสตาร์ทจะหาย) กรุณารันคำสั่ง SQL สร้างตารางใน Supabase เพื่อให้จำถาวรครับ</div>`
+                    : '';
+
                 const cardsHtml = accounts.map(acc => {
                     const safePhone = String(acc.phone || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     const safeName = escapeTickerHtml(acc.first_name || 'Telegram User');
@@ -3860,7 +3865,7 @@
                     }
 
                     const switchBtn = acc.has_session
-                        ? `<button type="button" onclick="switchTelegramAccount('${safePhone}')" class="btn-switch-acc">🔄 สลับมาใช้เบอร์นี้</button>`
+                        ? `<button type="button" onclick="switchTelegramAccount('${safePhone}', this)" class="btn-switch-acc">🔄 สลับมาใช้เบอร์นี้</button>`
                         : `<button type="button" onclick="openTelegramModal('${safePhone}')" class="btn-switch-acc" style="background: linear-gradient(135deg, #2481cc, #0ea5e9);">🔑 เชื่อมต่อใหม่ (กู้คืนการติ๊ก)</button>`;
 
                     return `<div class="account-item is-saved-tg">
@@ -3880,7 +3885,7 @@
                     ? `<div class="empty-dashed-box" style="margin-bottom: 10px; padding: 14px;">ตอนนี้ยังไม่ได้เปิดใช้งานบัญชีใด กดปุ่ม <strong>🔄 สลับมาใช้เบอร์นี้</strong> หรือ <strong>🔑 เชื่อมต่อใหม่</strong> ด้านล่างได้เลยครับ (การติ๊กกลุ่มของแต่ละเบอร์ถูกเก็บแยกไว้แล้ว)</div>`
                     : '';
 
-                list.innerHTML = emptyActiveBanner + cardsHtml;
+                list.innerHTML = tableWarnBanner + emptyActiveBanner + cardsHtml;
             } catch (e) {
                 console.error('loadUserAccounts error:', e);
                 const { data: accounts } = await supabaseClient
@@ -3903,10 +3908,16 @@
             }
         }
 
-        async function switchTelegramAccount(phone) {
+        async function switchTelegramAccount(phone, btnEl = null) {
+            if (isSwitchingTelegramAccount) return;
             tgHaptic('medium');
             if (!hasActiveLicense) return alert('⚠️ กรุณาเปิดสิทธิ์ทดลองฟรีหรือแพ็กเกจ VIP ก่อนสลับบัญชีครับ');
             if (!confirm(`ต้องการสลับไปใช้งานบัญชี Telegram เบอร์ ${phone} ใช่หรือไม่?\n\n* ระบบจะบันทึกการติ๊กกลุ่มของเบอร์ปัจจุบันเก็บไว้ และโหลดกลุ่ม + การติ๊กเฉพาะของเบอร์ ${phone} ขึ้นมาแทนทันที`)) return;
+            isSwitchingTelegramAccount = true;
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.innerText = '⏳ กำลังสลับบัญชี...';
+            }
             try {
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/telegram/switch-account`, {
@@ -3931,6 +3942,12 @@
                 }
             } catch (e) {
                 alert('⚠️ สลับบัญชีไม่สำเร็จ: ' + e.message);
+            } finally {
+                isSwitchingTelegramAccount = false;
+                if (btnEl && btnEl.isConnected) {
+                    btnEl.disabled = false;
+                    btnEl.innerText = '🔄 สลับมาใช้เบอร์นี้';
+                }
             }
         }
 
@@ -4386,13 +4403,8 @@
                 }
                 tgHaptic('medium');
                 closeTelegramModal();
-                allGroupsCache = [];
-                updateSelectedCounter();
-                renderGroups([]);
-                await loadUserAccounts();
-                showToastNotification(result.switchedAccount
-                    ? '🔄 เปลี่ยนบัญชี Telegram และล้างกลุ่มเก่าแล้ว กำลังดึงกลุ่มของบัญชีใหม่...'
-                    : '✅ เชื่อมต่อบัญชี Telegram สำเร็จ! กำลังดึงรายชื่อกลุ่มให้อัตโนมัติ...');
+                await Promise.all([loadUserAccounts(), loadUserGroups()]);
+                showToastNotification(result.message || '✅ เชื่อมต่อบัญชี Telegram สำเร็จ! กำลังอัปเดตรายชื่อกลุ่ม...');
                 await syncTelegramGroups(true);
             } catch (e) { err.innerText = e.message; err.style.display = 'block'; }
             finally { btn.disabled = false; btn.innerText = 'ยืนยันและเชื่อมต่อ'; }
