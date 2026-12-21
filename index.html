@@ -1316,6 +1316,51 @@
             color: var(--primary);
         }
 
+
+        .aj-progress-track {
+            width: 100%;
+            height: 7px;
+            background: rgba(148, 163, 184, 0.25);
+            border-radius: 999px;
+            overflow: hidden;
+            margin: 8px 0 10px;
+        }
+        .aj-progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #10b981 0%, #9333ea 100%);
+            border-radius: 999px;
+            transition: width 0.35s ease;
+        }
+        .aj-recent-feed {
+            margin-top: 10px;
+            max-height: 165px;
+            overflow-y: auto;
+            border: 1px solid var(--border-strong);
+            border-radius: 12px;
+            background: var(--card-solid);
+            padding: 6px 10px;
+            display: none;
+        }
+        .aj-feed-item {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 2px;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 11.5px;
+            line-height: 1.4;
+        }
+        .aj-feed-item:last-child { border-bottom: none; }
+        .starter-custom-box {
+            background: var(--surface-sub);
+            border: 1.5px dashed rgba(16, 185, 129, 0.45);
+            border-radius: 14px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+        }
+
         .starter-bulk-textarea:focus {
             border-color: var(--primary);
         }
@@ -2375,7 +2420,8 @@
                         <span data-app-i18n="starter_title">🌐 คลังกลุ่มเริ่มต้น + ทยอยเข้ากลุ่มอัตโนมัติ</span>
                         <span id="starterSelectedPill" class="selected-pill">เลือกไว้ 0 / 0 กลุ่ม</span>
                     </h3>
-                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="starter_sub">เลือกกลุ่มสาธารณะจากคลัง แล้วให้บอททยอยกดเข้ากลุ่มแบบสุ่มเวลาเซฟบัญชี ปิดหน้าจอมือถือได้เลย</p>
+                    <p style="font-size: 12px; color: var(--text-muted);" data-app-i18n="starter_sub">เลือกกลุ่มสาธารณะจากคลัง หรือวางลิงก์กลุ่มของคุณเอง แล้วให้บอททยอยเข้ากลุ่มแบบสุ่มเวลาเซฟบัญชี (ข้ามกลุ่มที่อยู่แล้วให้อัตโนมัติ)</p>
+                    <div id="starterActiveAccountBadge" style="display: none; margin-top: 6px; font-size: 11.5px; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); padding: 4px 10px; border-radius: 999px; width: fit-content;"></div>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <button type="button" onclick="loadStarterGroups()" class="tool-btn" data-app-i18n="starter_btn_refresh">🔄 รีเฟรชคลังกลุ่ม</button>
@@ -2386,9 +2432,15 @@
 
             <!-- กล่องสถานะระบบทยอยเข้ากลุ่มสด -->
             <div id="starterLiveStatusBox" class="starter-live-box" style="display: none;">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
                     <strong style="font-size: 14px;" data-app-i18n="starter_live_title">⚡ สถานะการทยอยเข้ากลุ่มอัตโนมัติ (Safe Auto-Join)</strong>
-                    <span id="ajDelayBadge" class="status-badge-ok" style="font-size: 12px;">0s</span>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                        <span id="ajRequestedBadge" class="status-badge-ok" style="display: none; background: rgba(245, 158, 11, 0.16); color: #d97706;">📨 รออนุมัติ 0</span>
+                        <span id="ajDelayBadge" class="status-badge-ok" style="font-size: 12px;">0s</span>
+                    </div>
+                </div>
+                <div class="aj-progress-track">
+                    <div id="ajProgressBarFill" class="aj-progress-fill"></div>
                 </div>
                 <div class="stat-grid" style="margin-bottom: 10px;">
                     <div class="stat-box">
@@ -2410,6 +2462,19 @@
                 </div>
                 <div style="font-size: 12.5px;">
                     <strong data-app-i18n="queue_current_label">สถานะปัจจุบัน:</strong> <span id="ajCurrentGroup" style="color: var(--primary);">-</span>
+                </div>
+                <div id="ajRecentFeed" class="aj-recent-feed"></div>
+            </div>
+
+            <!-- กล่องวางลิงก์กลุ่มของลูกค้าเอง (ไม่บังคับ) -->
+            <div class="starter-custom-box">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <strong style="font-size: 13px;">📋 วางลิงก์กลุ่มของคุณเองเพื่อทยอยเข้า (รองรับทั้งคลังด้านล่างและลิงก์ที่วางเอง)</strong>
+                    <span id="customLinksCountPill" style="font-size: 11px; color: var(--text-muted); font-weight: 600;">วางได้สูงสุด 50 ลิงก์/รอบ</span>
+                </div>
+                <textarea id="starterCustomLinksInput" class="starter-bulk-textarea" style="min-height: 76px; margin: 8px 0 4px;" oninput="updateStarterSelectedCounter()" placeholder="วางลิงก์กลุ่มบรรทัดละ 1 ลิงก์ เช่น&#10;https://t.me/groupname&#10;https://t.me/+AbCdEfGhIjKl&#10;@mygroup"></textarea>
+                <div style="font-size: 11px; color: var(--text-muted);">
+                    * ระบบจะข้ามกลุ่มที่คุณอยู่แล้วและข้ามช่องประกาศ (Channel) ที่โพสต์ไม่ได้ให้อัตโนมัติ ไม่เสียเวลาหน่วง
                 </div>
             </div>
 
@@ -4857,8 +4922,19 @@
         let starterActiveCat = 'ALL';
         let lastAutoJoinWasRunning = false;
 
+        function countCustomLinkLines() {
+            const raw = (document.getElementById('starterCustomLinksInput')?.value || '').trim();
+            if (!raw) return 0;
+            return raw
+                .split(/\r?\n/)
+                .map(l => l.trim())
+                .filter(l => l.length > 0 && (/(?:t\.me|telegram\.me|telegram\.dog)\//i.test(l) || /^@[a-zA-Z0-9_]{4,}/.test(l)))
+                .length;
+        }
+
         async function loadStarterGroups() {
             const listEl = document.getElementById('starterGroupsList');
+            const accBadge = document.getElementById('starterActiveAccountBadge');
             if (listEl && starterGroupsCache.length === 0) {
                 listEl.innerHTML = `<div class="empty-dashed-box">${appT('starter_loading')}</div>`;
             }
@@ -4871,6 +4947,15 @@
                 starterGroupsCache = result.groups || [];
                 const sideBadge = document.getElementById('sidebarStarterCount');
                 if (sideBadge) sideBadge.innerText = starterGroupsCache.length.toString();
+
+                if (accBadge) {
+                    if (result.activeAccount && result.activeAccount.phone) {
+                        accBadge.style.display = 'inline-block';
+                        accBadge.innerText = `📱 จะทยอยเข้ากลุ่มด้วยบัญชี: ${result.activeAccount.first_name || 'Telegram'} (${result.activeAccount.phone})`;
+                    } else {
+                        accBadge.style.display = 'none';
+                    }
+                }
 
                 renderStarterCategoryChips(result.categories || []);
                 updateStarterSelectedCounter();
@@ -4907,8 +4992,15 @@
 
         function updateStarterSelectedCounter() {
             const pill = document.getElementById('starterSelectedPill');
+            const customCount = countCustomLinkLines();
+            const customPill = document.getElementById('customLinksCountPill');
+            if (customPill) {
+                customPill.innerText = customCount > 0 ? `พบลิงก์ที่วางเอง ${customCount} ลิงก์` : 'วางได้สูงสุด 50 ลิงก์/รอบ';
+                customPill.style.color = customCount > 0 ? '#10b981' : 'var(--text-muted)';
+            }
             if (pill) {
-                pill.innerText = `${appT('selected_prefix')} ${starterSelectedIds.size} / ${starterGroupsCache.length}`;
+                const extra = customCount > 0 ? ` + ลิงก์เอง ${customCount}` : '';
+                pill.innerText = `${appT('selected_prefix')} ${starterSelectedIds.size} / ${starterGroupsCache.length}${extra}`;
             }
         }
 
@@ -4964,6 +5056,9 @@
                 return (g.title || '').toLowerCase().includes(kw) || (g.category || '').toLowerCase().includes(kw);
             });
             if (selectAll) {
+                if (visible.length > 50) {
+                    showToastNotification('🛡️ จำกัดเลือกสูงสุด 50 กลุ่มต่อรอบเพื่อความปลอดภัยของบัญชี Telegram');
+                }
                 visible.slice(0, 50).forEach(g => starterSelectedIds.add(String(g.id)));
             } else {
                 visible.forEach(g => starterSelectedIds.delete(String(g.id)));
@@ -4984,16 +5079,54 @@
             if (stopBtn) stopBtn.style.display = st.isRunning ? 'inline-block' : 'none';
 
             const setT = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+            const total = st.total || 0;
+            const done = Math.max(0, total - (st.remaining || 0));
+            const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
             setT('ajJoined', st.joined || 0);
             setT('ajAlready', st.alreadyJoined || 0);
             setT('ajFailed', st.failed || 0);
-            setT('ajRemain', `${st.remaining || 0} / ${st.total || 0}`);
+            setT('ajRemain', `${st.remaining || 0} / ${total}`);
             setT('ajCurrentGroup', st.currentGroup || '-');
             setT('ajDelayBadge', st.nextDelay > 0 ? `⏳ ${formatCountdownText(st.nextDelay)}` : (st.isRunning ? '● LIVE' : '✓ DONE'));
 
+            const reqBadge = document.getElementById('ajRequestedBadge');
+            if (reqBadge) {
+                if ((st.requested || 0) > 0) {
+                    reqBadge.style.display = 'inline-block';
+                    reqBadge.innerText = `📨 รออนุมัติ ${st.requested}`;
+                } else {
+                    reqBadge.style.display = 'none';
+                }
+            }
+
+            const barFill = document.getElementById('ajProgressBarFill');
+            if (barFill) barFill.style.width = `${pct}%`;
+
+            const feedEl = document.getElementById('ajRecentFeed');
+            if (feedEl) {
+                const items = Array.isArray(st.recentResults) ? st.recentResults : [];
+                if (items.length > 0) {
+                    feedEl.style.display = 'block';
+                    feedEl.innerHTML = items.map(it => {
+                        const icon = it.status === 'joined' ? '✅' : (it.status === 'requested' ? '📨' : (it.status === 'already' ? 'ℹ️' : '❌'));
+                        const color = it.status === 'joined' ? '#10b981' : (it.status === 'requested' ? '#d97706' : (it.status === 'already' ? '#0ea5e9' : '#ef4444'));
+                        return `<div class="aj-feed-item">
+                            <div style="flex:1; min-width:0;">
+                                <span style="color:${color}; font-weight:700;">${icon} ${escapeTickerHtml(it.title)}</span>
+                                <div style="font-size:11px; color:var(--text-muted);">${escapeTickerHtml(it.note)}</div>
+                            </div>
+                            <span style="font-size:10.5px; color:var(--text-muted); white-space:nowrap;">${escapeTickerHtml(it.time || '')}</span>
+                        </div>`;
+                    }).join('');
+                } else {
+                    feedEl.style.display = 'none';
+                }
+            }
+
             if (lastAutoJoinWasRunning && !st.isRunning) {
-                // เพิ่งทยอยเข้ากลุ่มเสร็จ รีเฟรชรายชื่อกลุ่มของลูกค้าอัตโนมัติ
-                loadUserGroups();
+                // เพิ่งทยอยเข้ากลุ่มเสร็จ รีเฟรชรายชื่อกลุ่มและบัญชีของลูกค้าอัตโนมัติ
+                Promise.all([loadUserGroups(), loadUserAccounts()]);
             }
             lastAutoJoinWasRunning = Boolean(st.isRunning);
         }
@@ -5013,25 +5146,43 @@
             tgHaptic('medium');
             if (!hasActiveLicense) return alert(appT('alert_need_license'));
             const ids = Array.from(starterSelectedIds);
-            if (ids.length === 0) return alert(appT('alert_select_starter'));
+            const customLinksText = (document.getElementById('starterCustomLinksInput')?.value || '').trim();
+            const customCount = countCustomLinkLines();
+            const totalRequested = ids.length + customCount;
+
+            if (totalRequested === 0) return alert(appT('alert_select_starter'));
 
             const speedMode = document.getElementById('starterSpeedSelect')?.value || 'safe';
             const autoSelectJoined = Boolean(document.getElementById('starterAutoSelectToggle')?.checked);
-            if (!confirm(`${appT('confirm_auto_join')} (${ids.length})`)) return;
+            if (!confirm(`${appT('confirm_auto_join')} (${totalRequested} กลุ่ม)`)) return;
+
+            const startBtn = document.getElementById('btnStartAutoJoin');
+            if (startBtn) {
+                startBtn.disabled = true;
+                startBtn.innerText = '⏳ กำลังเริ่มระบบ...';
+            }
 
             try {
                 const headers = await getAuthHeader();
                 const res = await fetch(`${BACKEND_URL}/api/starter-groups/auto-join/start`, {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify({ groupIds: ids, speedMode, autoSelectJoined })
+                    body: JSON.stringify({ groupIds: ids, customLinksText, speedMode, autoSelectJoined })
                 });
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error || 'เริ่มทยอยเข้ากลุ่มไม่สำเร็จ');
                 showToastNotification(result.message);
+                const customBox = document.getElementById('starterCustomLinksInput');
+                if (customBox && customCount > 0) customBox.value = '';
+                updateStarterSelectedCounter();
                 await fetchStarterAutoJoinStatus();
             } catch (e) {
                 alert('⚠️ ' + e.message);
+            } finally {
+                if (startBtn) {
+                    startBtn.disabled = false;
+                    startBtn.innerText = appT('starter_btn_join');
+                }
             }
         }
 
