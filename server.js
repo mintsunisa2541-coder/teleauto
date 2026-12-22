@@ -1124,6 +1124,153 @@ async function deletePhoneProfile(userId, rawPhone) {
     }
 }
 
+function extractDialogFilterTitle(filter) {
+    if (!filter) return '';
+    if (typeof filter.title === 'string') return filter.title.trim();
+    if (filter.title && typeof filter.title.text === 'string') return filter.title.text.trim();
+    return '';
+}
+
+function resolvePeerToGroupId(peer, entityKeyToGroupId) {
+    if (!peer) return null;
+    if (peer.channelId !== undefined && peer.channelId !== null) {
+        const cid = String(peer.channelId).replace(/^-100|^-/, '');
+        if (!cid) return null;
+        return (entityKeyToGroupId && entityKeyToGroupId.get(`channel:${cid}`)) || `-100${cid}`;
+    }
+    if (peer.chatId !== undefined && peer.chatId !== null) {
+        const cid = String(peer.chatId).replace(/^-/, '');
+        if (!cid) return null;
+        return (entityKeyToGroupId && entityKeyToGroupId.get(`chat:${cid}`)) || `-${cid}`;
+    }
+    return null;
+}
+
+async function fetchTelegramGroupFoldersMap(client, groupMetaMap, entityKeyToGroupId) {
+    const foldersByGroupId = new Map();
+    const folderSummaryList = [];
+
+    try {
+        const filtersRes = await client.invoke(new Api.messages.GetDialogFilters());
+        const rawFilters = Array.isArray(filtersRes)
+            ? filtersRes
+            : (filtersRes && Array.isArray(filtersRes.filters) ? filtersRes.filters : []);
+
+        let orderIdx = 0;
+        for (const f of rawFilters) {
+            if (!f) continue;
+            const cls = String(f.className || '');
+            if (cls === 'DialogFilterDefault') continue;
+
+            const fid = Number(f.id);
+            const title = extractDialogFilterTitle(f);
+            if (!fid || !title) continue;
+            const emoticon = typeof f.emoticon === 'string' ? f.emoticon.trim() : '';
+
+            const explicitIncluded = new Set();
+            const explicitExcluded = new Set();
+
+            for (const p of (Array.isArray(f.pinnedPeers) ? f.pinnedPeers : [])) {
+                const gid = resolvePeerToGroupId(p, entityKeyToGroupId);
+                if (gid) explicitIncluded.add(gid);
+            }
+            for (const p of (Array.isArray(f.includePeers) ? f.includePeers : [])) {
+                const gid = resolvePeerToGroupId(p, entityKeyToGroupId);
+                if (gid) explicitIncluded.add(gid);
+            }
+            for (const p of (Array.isArray(f.excludePeers) ? f.excludePeers : [])) {
+                const gid = resolvePeerToGroupId(p, entityKeyToGroupId);
+                if (gid) explicitExcluded.add(gid);
+            }
+
+            const folderMeta = {
+                id: fid,
+                title: title.slice(0, 64),
+                emoticon: emoticon.slice(0, 12),
+                order: orderIdx++
+            };
+
+            let matchedCount = 0;
+            for (const [gid, meta] of groupMetaMap.entries()) {
+                if (explicitExcluded.has(gid)) continue;
+
+                let inFolder = false;
+                if (explicitIncluded.has(gid)) {
+                    inFolder = true;
+                } else if (f.groups === true) {
+                    const skipArchived = Boolean(f.excludeArchived && meta.isArchived);
+                    const skipMuted = Boolean(f.excludeMuted && meta.isMuted);
+                    const skipRead = Boolean(f.excludeRead && !meta.isUnread);
+                    if (!skipArchived && !skipMuted && !skipRead) {
+                        inFolder = true;
+                    }
+                }
+
+                if (inFolder) {
+                    matchedCount++;
+                    if (!foldersByGroupId.has(gid)) foldersByGroupId.set(gid, []);
+                    foldersByGroupId.get(gid).push(folderMeta);
+                }
+            }
+
+            if (matchedCount > 0) {
+                folderSummaryList.push({ ...folderMeta, count: matchedCount });
+            }
+        }
+    } catch (err) {
+        console.warn('fetchTelegramGroupFoldersMap warning:', err.message);
+    }
+
+    return { foldersByGroupId, folderSummaryList };
+}
+
+function buildFoldersPayloadFromProfile(groups, profile) {
+    const foldersByGroupId = new Map();
+    if (profile && Array.isArray(profile.groups_snapshot)) {
+        for (const item of profile.groups_snapshot) {
+            if (item && item.group_id && Array.isArray(item.folders) && item.folders.length > 0) {
+                foldersByGroupId.set(String(item.group_id), item.folders);
+            }
+        }
+    }
+
+    const folderStatsMap = new Map();
+    const enrichedGroups = (groups || []).map(g => {
+        const gid = String(g.group_id);
+        const gFolders = foldersByGroupId.get(gid) || [];
+        for (const f of gFolders) {
+            if (!f || !f.title) continue;
+            const fKey = String(f.id || f.title);
+            if (!folderStatsMap.has(fKey)) {
+                folderStatsMap.set(fKey, {
+                    id: fKey,
+                    title: String(f.title),
+                    emoticon: String(f.emoticon || ''),
+                    order: typeof f.order === 'number' ? f.order : 999,
+                    totalCount: 0,
+                    selectedCount: 0
+                });
+            }
+            const stat = folderStatsMap.get(fKey);
+            stat.totalCount++;
+            if (g.is_selected === true) stat.selectedCount++;
+        }
+        return {
+            ...g,
+            folders: gFolders.map(f => ({
+                id: String(f.id || f.title),
+                title: String(f.title || ''),
+                emoticon: String(f.emoticon || '')
+            }))
+        };
+    });
+
+    const foldersList = Array.from(folderStatsMap.values())
+        .sort((a, b) => (a.order - b.order) || a.title.localeCompare(b.title));
+
+    return { enrichedGroups, foldersList };
+}
+
 async function snapshotActiveAccountGroups(userId, explicitAccount = null) {
     return runWithUserProfileLock(userId, async () => {
         try {
@@ -1150,11 +1297,24 @@ async function snapshotActiveAccountGroups(userId, explicitAccount = null) {
                 });
             }
 
+            // รักษาข้อมูลโฟลเดอร์ Telegram เดิมของแต่ละกลุ่มไว้ไม่ให้หายเวลาติ๊ก/ยกเลิกกลุ่ม
+            const prevFoldersByGroup = new Map();
+            if (existingProf && Array.isArray(existingProf.groups_snapshot)) {
+                for (const item of existingProf.groups_snapshot) {
+                    if (item && item.group_id && Array.isArray(item.folders) && item.folders.length > 0) {
+                        prevFoldersByGroup.set(String(item.group_id), item.folders);
+                    }
+                }
+            }
+
             const selectedIds = allRows.filter(g => g.is_selected === true).map(g => String(g.group_id));
-            const snapshot = allRows.map(g => ({
-                group_id: String(g.group_id),
-                group_name: g.group_name || 'กลุ่มไม่มีชื่อ'
-            }));
+            const snapshot = allRows.map(g => {
+                const gid = String(g.group_id);
+                const folders = prevFoldersByGroup.get(gid) || [];
+                return folders.length > 0
+                    ? { group_id: gid, group_name: g.group_name || 'กลุ่มไม่มีชื่อ', folders }
+                    : { group_id: gid, group_name: g.group_name || 'กลุ่มไม่มีชื่อ' };
+            });
 
             activeGroupsOwnerPhone.set(userId, normPhone);
 
@@ -2645,17 +2805,22 @@ app.get('/api/groups', authenticateUser, async (req, res) => {
             return res.json({
                 success: true,
                 activeAccount: null,
+                folders: [],
                 groups: []
             });
         }
 
-        const { data: groups, error } = await supabase
-            .from('groups')
-            .select('*')
-            .eq('user_id', userId)
-            .order('group_name', { ascending: true });
+        const [groupsRes, phoneProfile] = await Promise.all([
+            supabase
+                .from('groups')
+                .select('*')
+                .eq('user_id', userId)
+                .order('group_name', { ascending: true }),
+            getPhoneProfile(userId, account.phone).catch(() => null)
+        ]);
 
-        if (error) throw error;
+        if (groupsRes.error) throw groupsRes.error;
+        const { enrichedGroups, foldersList } = buildFoldersPayloadFromProfile(groupsRes.data || [], phoneProfile);
 
         return res.json({
             success: true,
@@ -2664,7 +2829,8 @@ app.get('/api/groups', authenticateUser, async (req, res) => {
                 first_name: account.first_name || 'Telegram User',
                 updated_at: account.updated_at
             },
-            groups: groups || []
+            folders: foldersList,
+            groups: enrichedGroups
         });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
@@ -2692,6 +2858,9 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
         const me = await client.getMe().catch(() => null);
         const dialogs = await client.getDialogs({});
         const groupMap = new Map();
+        const groupMetaMap = new Map();
+        const entityKeyToGroupId = new Map();
+        const nowSec = Math.floor(Date.now() / 1000);
 
         for (const dialog of dialogs) {
             const entity = dialog.entity;
@@ -2720,10 +2889,36 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
                             group_name: dialog.title || 'กลุ่มไม่มีชื่อ',
                             updated_at: new Date()
                         });
+
+                        const rawDlg = dialog.dialog || {};
+                        const muteUntil = rawDlg.notifySettings && rawDlg.notifySettings.muteUntil;
+                        groupMetaMap.set(rawId, {
+                            isArchived: Boolean(dialog.archived === true || dialog.folderId === 1 || rawDlg.folderId === 1),
+                            isMuted: Boolean(muteUntil && Number(muteUntil) > nowSec),
+                            isUnread: Boolean((dialog.unreadCount || 0) > 0 || rawDlg.unreadMark === true)
+                        });
+
+                        const entId = (entity.id !== undefined && entity.id !== null)
+                            ? String(entity.id).replace(/^-100|^-/, '')
+                            : '';
+                        if (entId) {
+                            if (isChannel || entity.className === 'Channel') {
+                                entityKeyToGroupId.set(`channel:${entId}`, rawId);
+                            } else {
+                                entityKeyToGroupId.set(`chat:${entId}`, rawId);
+                            }
+                        }
                     }
                 }
             }
         }
+
+        // ดึงโฟลเดอร์แยกแชท (Chat Folders / Dialog Filters) ที่ตั้งไว้ในแอป Telegram ติดมาด้วย
+        const { foldersByGroupId, folderSummaryList } = await fetchTelegramGroupFoldersMap(
+            client,
+            groupMetaMap,
+            entityKeyToGroupId
+        );
 
         await client.disconnect();
 
@@ -2794,17 +2989,20 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
             if (upsertErr) throw upsertErr;
         }
 
-        // บันทึก snapshot รายชื่อกลุ่มและการติ๊กของเบอร์นี้เก็บแยกไว้ทันที (รวมถึงกรณี 0 กลุ่ม)
+        // บันทึก snapshot รายชื่อกลุ่ม, โฟลเดอร์ Telegram และการติ๊กของเบอร์นี้เก็บแยกไว้ทันที (รวมถึงกรณี 0 กลุ่ม)
         await runWithUserProfileLock(userId, async () => {
             activeGroupsOwnerPhone.set(userId, normAccPhone);
             await upsertPhoneProfile(userId, normAccPhone, {
                 first_name: (me && (me.firstName || me.username)) || account.first_name || 'Telegram User',
                 session_string: account.session_string,
                 selected_group_ids: validGroups.filter(g => g.is_selected).map(g => String(g.group_id)),
-                groups_snapshot: validGroups.map(g => ({
-                    group_id: String(g.group_id),
-                    group_name: g.group_name || 'กลุ่มไม่มีชื่อ'
-                }))
+                groups_snapshot: validGroups.map(g => {
+                    const gid = String(g.group_id);
+                    const gFolders = foldersByGroupId.get(gid) || [];
+                    return gFolders.length > 0
+                        ? { group_id: gid, group_name: g.group_name || 'กลุ่มไม่มีชื่อ', folders: gFolders }
+                        : { group_id: gid, group_name: g.group_name || 'กลุ่มไม่มีชื่อ' };
+                })
             });
         });
 
@@ -2816,13 +3014,16 @@ app.post('/api/telegram/sync-groups', authenticateUser, requireActiveLicense, as
 
         const restoredSelCount = validGroups.filter(g => g.is_selected).length;
         const accLabel = `${(me && (me.firstName || me.username)) || account.first_name || 'Telegram'} (${account.phone})`;
+        const folderNote = folderSummaryList.length > 0 ? ` • 📂 นำเข้าโฟลเดอร์แชท ${folderSummaryList.length} โฟลเดอร์` : '';
         const pruneNote = removedCount > 0 ? ` • 🧹 ล้างกลุ่มที่ไม่ได้อยู่ในบัญชีนี้ออก ${removedCount} กลุ่ม` : '';
         const restoreNote = (useSavedProfileTicks && restoredSelCount > 0) ? ` • ☑️ กู้คืนการติ๊กกลุ่มเดิมของเบอร์นี้ ${restoredSelCount} กลุ่ม` : '';
 
         return res.json({
             success: true,
-            message: `ดึงกลุ่มเฉพาะบัญชี ${accLabel} สำเร็จ ${validGroups.length} กลุ่ม${restoreNote}${pruneNote}`,
+            message: `ดึงกลุ่มเฉพาะบัญชี ${accLabel} สำเร็จ ${validGroups.length} กลุ่ม${folderNote}${restoreNote}${pruneNote}`,
             count: validGroups.length,
+            foldersCount: folderSummaryList.length,
+            folders: folderSummaryList,
             restoredSelectedCount: restoredSelCount,
             removedCount,
             account: {
@@ -2878,7 +3079,7 @@ app.post('/api/groups/toggle', authenticateUser, async (req, res) => {
 });
 
 app.post('/api/groups/toggle-all', authenticateUser, async (req, res) => {
-    const { is_selected } = req.body;
+    const { is_selected, group_ids } = req.body || {};
     try {
         const updatePayload = {
             is_selected: Boolean(is_selected),
@@ -2888,12 +3089,27 @@ app.post('/api/groups/toggle-all', authenticateUser, async (req, res) => {
             updatePayload.last_sent_at = null;
         }
 
-        const { error } = await supabase
-            .from('groups')
-            .update(updatePayload)
-            .eq('user_id', req.user.id);
+        const scopedIds = Array.isArray(group_ids)
+            ? [...new Set(group_ids.map(x => String(x || '').trim()).filter(Boolean))]
+            : [];
 
-        if (error) throw error;
+        if (scopedIds.length > 0) {
+            for (let i = 0; i < scopedIds.length; i += 200) {
+                const chunk = scopedIds.slice(i, i + 200);
+                const { error } = await supabase
+                    .from('groups')
+                    .update(updatePayload)
+                    .eq('user_id', req.user.id)
+                    .in('group_id', chunk);
+                if (error) throw error;
+            }
+        } else {
+            const { error } = await supabase
+                .from('groups')
+                .update(updatePayload)
+                .eq('user_id', req.user.id);
+            if (error) throw error;
+        }
 
         const q = userQueues.get(req.user.id);
         if (q && !q.isRunning) {
@@ -4443,6 +4659,349 @@ app.delete('/api/admin/starter-groups/:id', authenticateUser, requireAdmin, asyn
     }
 });
 
+let adminStarterCheckJob = null;
+
+async function deleteStarterGroupsByIds(rawIds) {
+    const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).map(x => String(x || '').trim()).filter(Boolean))];
+    if (ids.length === 0) return 0;
+
+    if (canUseStarterTable()) {
+        for (let i = 0; i < ids.length; i += 200) {
+            const chunk = ids.slice(i, i + 200);
+            const { error } = await supabase.from('starter_groups').delete().in('id', chunk);
+            if (error && !handleStarterTableError(error, 'bulk delete starter_groups')) {
+                throw error;
+            }
+        }
+    }
+
+    const idSet = new Set(ids);
+    for (let i = memStarterGroups.length - 1; i >= 0; i--) {
+        if (idSet.has(String(memStarterGroups[i].id))) {
+            memStarterGroups.splice(i, 1);
+        }
+    }
+
+    if (adminStarterCheckJob && Array.isArray(adminStarterCheckJob.invalidItems)) {
+        adminStarterCheckJob.invalidItems = adminStarterCheckJob.invalidItems.filter(it => !idSet.has(String(it.id)));
+    }
+
+    return ids.length;
+}
+
+function getAdminStarterCheckPayload() {
+    if (!adminStarterCheckJob) {
+        return {
+            isRunning: false,
+            mode: 'live',
+            autoDelete: false,
+            checked: 0,
+            total: 0,
+            validCount: 0,
+            invalidCount: 0,
+            deletedCount: 0,
+            currentTitle: '-',
+            summaryMessage: '',
+            invalidItems: [],
+            startedAt: null,
+            finishedAt: null
+        };
+    }
+    return {
+        isRunning: Boolean(adminStarterCheckJob.isRunning),
+        mode: adminStarterCheckJob.mode || 'live',
+        autoDelete: Boolean(adminStarterCheckJob.autoDelete),
+        checked: adminStarterCheckJob.checked || 0,
+        total: adminStarterCheckJob.total || 0,
+        validCount: adminStarterCheckJob.validCount || 0,
+        invalidCount: adminStarterCheckJob.invalidCount || 0,
+        deletedCount: adminStarterCheckJob.deletedCount || 0,
+        currentTitle: adminStarterCheckJob.currentTitle || '-',
+        summaryMessage: adminStarterCheckJob.summaryMessage || '',
+        invalidItems: Array.isArray(adminStarterCheckJob.invalidItems) ? adminStarterCheckJob.invalidItems : [],
+        startedAt: adminStarterCheckJob.startedAt || null,
+        finishedAt: adminStarterCheckJob.finishedAt || null
+    };
+}
+
+app.post('/api/admin/starter-groups/bulk-delete', authenticateUser, requireAdmin, async (req, res) => {
+    const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+    if (ids.length === 0) {
+        return res.status(400).json({ success: false, error: 'ไม่พบรายการกลุ่มที่ต้องการลบ' });
+    }
+    try {
+        const deleted = await deleteStarterGroupsByIds(ids);
+        if (adminStarterCheckJob) {
+            adminStarterCheckJob.deletedCount = (adminStarterCheckJob.deletedCount || 0) + deleted;
+        }
+        pushAdminNotification('🧹 ลบลิงก์เสียออกจากคลังเริ่มต้น', `แอดมินลบลิงก์ที่หมดอายุ/ไม่ถูกต้องออก ${deleted} กลุ่ม`);
+        return res.json({
+            success: true,
+            deletedCount: deleted,
+            message: `🗑️ ลบลิงก์กลุ่มที่หมดอายุ/ไม่ถูกต้องออกเรียบร้อยแล้ว ${deleted} กลุ่ม`
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.get('/api/admin/starter-groups/check/status', authenticateUser, requireAdmin, (req, res) => {
+    return res.json({
+        success: true,
+        status: getAdminStarterCheckPayload()
+    });
+});
+
+app.post('/api/admin/starter-groups/check/stop', authenticateUser, requireAdmin, (req, res) => {
+    if (adminStarterCheckJob && adminStarterCheckJob.isRunning) {
+        adminStarterCheckJob.isRunning = false;
+        adminStarterCheckJob.currentTitle = '- หยุดการตรวจสอบตามคำสั่งแอดมิน -';
+        adminStarterCheckJob.finishedAt = new Date().toISOString();
+    }
+    return res.json({
+        success: true,
+        message: '⏹ สั่งหยุดการตรวจสอบลิงก์คลังกลุ่มเริ่มต้นเรียบร้อยแล้ว',
+        status: getAdminStarterCheckPayload()
+    });
+});
+
+app.post('/api/admin/starter-groups/check/start', authenticateUser, requireAdmin, async (req, res) => {
+    if (adminStarterCheckJob && adminStarterCheckJob.isRunning) {
+        return res.status(400).json({
+            success: false,
+            error: 'ระบบกำลังตรวจสอบลิงก์คลังกลุ่มเริ่มต้นอยู่แล้ว กรุณารอให้เสร็จหรือกดหยุดก่อน'
+        });
+    }
+
+    const autoDelete = Boolean(req.body && req.body.autoDelete);
+    const adminUserId = req.user.id;
+
+    try {
+        const groups = await loadStarterGroupsList();
+        if (!groups || groups.length === 0) {
+            return res.status(400).json({
+                success: false,
+                error: 'ยังไม่มีกลุ่มในคลังเริ่มต้นสำหรับตรวจสอบ'
+            });
+        }
+
+        const adminAccount = await getActiveTelegramAccount(adminUserId).catch(() => null);
+        const mode = (adminAccount && adminAccount.session_string) ? 'live' : 'format_only';
+
+        const job = {
+            isRunning: true,
+            mode,
+            autoDelete,
+            checked: 0,
+            total: groups.length,
+            validCount: 0,
+            invalidCount: 0,
+            deletedCount: 0,
+            currentTitle: mode === 'live'
+                ? `กำลังเชื่อมต่อบัญชีแอดมิน (${adminAccount.phone}) เพื่อตรวจสอบลิงก์จริงบน Telegram...`
+                : 'กำลังตรวจสอบรูปแบบลิงก์ทั้งหมด (โหมดตรวจรูปแบบเท่านั้น)...',
+            summaryMessage: '',
+            invalidItems: [],
+            startedAt: new Date().toISOString(),
+            finishedAt: null
+        };
+        adminStarterCheckJob = job;
+
+        // รันตรวจสอบเบื้องหลังเพื่อไม่ให้ HTTP Request หมดเวลาบน Render
+        (async () => {
+            let client = null;
+            let liveApiCalls = 0;
+
+            try {
+                if (mode === 'live') {
+                    client = new TelegramClient(
+                        new StringSession(adminAccount.session_string),
+                        TELEGRAM_API_ID,
+                        TELEGRAM_API_HASH,
+                        { connectionRetries: 5 }
+                    );
+                    await client.connect();
+                }
+
+                for (let idx = 0; idx < groups.length; idx++) {
+                    if (!job.isRunning || isServerShuttingDown) break;
+                    const g = groups[idx];
+                    const title = g.title || g.invite_link || 'กลุ่มไม่มีชื่อ';
+                    job.currentTitle = `[${idx + 1}/${groups.length}] กำลังตรวจ: ${title}`;
+
+                    const parsed = parseTelegramInvite(g.invite_link);
+                    let isInvalid = false;
+                    let invalidReason = '';
+                    let usedLiveCall = false;
+
+                    if (!parsed) {
+                        isInvalid = true;
+                        invalidReason = 'รูปแบบลิงก์ Telegram ไม่ถูกต้อง';
+                    } else if (client) {
+                        usedLiveCall = true;
+                        liveApiCalls++;
+
+                        try {
+                            if (parsed.type === 'invite') {
+                                const inv = await client.invoke(new Api.messages.CheckChatInvite({ hash: parsed.hash }));
+                                const invCls = (inv && inv.className) || '';
+                                if (invCls === 'ChatInviteAlready' && inv.chat) {
+                                    const info = extractChatFromJoinResult({ chats: [inv.chat] }, title);
+                                    if (info && info.isBroadcast) {
+                                        isInvalid = true;
+                                        invalidReason = 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้';
+                                    } else if (info && !info.canSend) {
+                                        isInvalid = true;
+                                        invalidReason = 'กลุ่มปิดสิทธิ์ส่งข้อความ';
+                                    }
+                                } else if ((invCls === 'ChatInvite' || invCls === 'ChatInvitePeek') && inv.broadcast === true && !inv.megagroup) {
+                                    isInvalid = true;
+                                    invalidReason = 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้';
+                                }
+                            } else {
+                                const entity = await client.getEntity(parsed.username);
+                                const cls = (entity && entity.className) || '';
+                                if (cls === 'User' || cls === 'UserEmpty') {
+                                    isInvalid = true;
+                                    invalidReason = 'เป็นบัญชีผู้ใช้หรือบอท ไม่ใช่กลุ่ม';
+                                } else if (cls === 'Channel' && entity.broadcast === true && !entity.megagroup) {
+                                    isInvalid = true;
+                                    invalidReason = 'เป็นช่องประกาศ (Channel) ไม่ใช่กลุ่มที่โพสต์ได้';
+                                } else if (entity && entity.defaultBannedRights && entity.defaultBannedRights.sendMessages) {
+                                    isInvalid = true;
+                                    invalidReason = 'กลุ่มปิดสิทธิ์ส่งข้อความ';
+                                }
+                            }
+                        } catch (chkErr) {
+                            const msg = String(chkErr.message || chkErr.errorMessage || '');
+                            const upper = msg.toUpperCase();
+                            const floodSec = parseFloodWaitSeconds(chkErr);
+
+                            if (floodSec !== null) {
+                                if (floodSec <= 120) {
+                                    const cool = floodSec + randInt(5, 12);
+                                    job.currentTitle = `🛡️ ติด FloodWait (${floodSec} วิ) • พักคูลดาวน์ ${cool} วิ แล้วตรวจต่อ...`;
+                                    for (let s = cool; s > 0; s--) {
+                                        if (!job.isRunning || isServerShuttingDown) break;
+                                        await new Promise(r => setTimeout(r, 1000));
+                                    }
+                                    if (!job.isRunning || isServerShuttingDown) break;
+                                    idx--; // ตรวจรายการเดิมซ้ำหลังหาย FloodWait
+                                    continue;
+                                } else {
+                                    job.isRunning = false;
+                                    job.summaryMessage = `⚠️ หยุดตรวจชั่วคราวที่กลุ่ม ${idx + 1}/${groups.length} เนื่องจากติด FloodWait ${Math.ceil(floodSec / 60)} นาที (สามารถกดลบลิงก์เสียที่พบไปแล้วได้ทันที)`;
+                                    break;
+                                }
+                            } else if (
+                                upper.includes('AUTH_KEY_UNREGISTERED') ||
+                                upper.includes('SESSION_REVOKED') ||
+                                upper.includes('USER_DEACTIVATED')
+                            ) {
+                                job.isRunning = false;
+                                job.summaryMessage = '❌ เซสชัน Telegram ของแอดมินหลุด กรุณาเชื่อมต่อ OTP ใหม่ก่อนตรวจลิงก์สด';
+                                break;
+                            } else if (
+                                upper.includes('INVITE_HASH_EXPIRED') ||
+                                upper.includes('INVITE_HASH_INVALID') ||
+                                upper.includes('INVITE_HASH_EMPTY') ||
+                                upper.includes('USERNAME_NOT_OCCUPIED') ||
+                                upper.includes('USERNAME_INVALID') ||
+                                upper.includes('CHANNEL_INVALID') ||
+                                upper.includes('PEER_ID_INVALID') ||
+                                upper.includes('CHANNEL_PRIVATE') ||
+                                upper.includes('CHAT_ID_INVALID') ||
+                                upper.includes('NO USER HAS')
+                            ) {
+                                isInvalid = true;
+                                invalidReason = formatAutoJoinErrorThai(msg);
+                            } else {
+                                // Error ชั่วคราวอื่นๆ ไม่ลบมั่ว แค่ข้ามไปตรวจต่อ
+                                console.warn(`Starter check transient error (${title}):`, msg);
+                            }
+                        }
+                    }
+
+                    job.checked++;
+
+                    if (isInvalid) {
+                        job.invalidCount++;
+                        if (autoDelete) {
+                            try {
+                                await deleteStarterGroupsByIds([g.id]);
+                                job.deletedCount++;
+                            } catch (delErr) {
+                                console.error('Auto-delete starter group error:', delErr.message);
+                                job.invalidItems.push({
+                                    id: String(g.id),
+                                    title,
+                                    invite_link: g.invite_link,
+                                    category: g.category || 'ทั่วไป',
+                                    reason: invalidReason
+                                });
+                            }
+                        } else {
+                            job.invalidItems.push({
+                                id: String(g.id),
+                                title,
+                                invite_link: g.invite_link,
+                                category: g.category || 'ทั่วไป',
+                                reason: invalidReason
+                            });
+                        }
+                    } else {
+                        job.validCount++;
+                    }
+
+                    // หน่วงเวลาสั้นๆ ระหว่างเรียก Telegram API เพื่อไม่ให้ติด FloodWait
+                    if (usedLiveCall && idx < groups.length - 1 && job.isRunning && !isServerShuttingDown) {
+                        const waitMs = (liveApiCalls % 25 === 0) ? randInt(8000, 12000) : randInt(1200, 2200);
+                        if (liveApiCalls % 25 === 0) {
+                            job.currentTitle = `☕ พักเบรกสั้น ${Math.round(waitMs / 1000)} วิ ป้องกัน FloodWait (ตรวจแล้ว ${job.checked}/${job.total})`;
+                        }
+                        let waited = 0;
+                        while (waited < waitMs && job.isRunning && !isServerShuttingDown) {
+                            const chunk = Math.min(400, waitMs - waited);
+                            await new Promise(r => setTimeout(r, chunk));
+                            waited += chunk;
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error('Admin starter check fatal error:', err.message);
+                job.summaryMessage = `❌ เกิดข้อผิดพลาดระหว่างตรวจสอบ: ${err.message}`;
+            } finally {
+                if (client) {
+                    await client.disconnect().catch(() => {});
+                }
+                const stoppedEarly = !job.isRunning && job.checked < job.total;
+                job.isRunning = false;
+                job.finishedAt = new Date().toISOString();
+
+                if (!job.summaryMessage) {
+                    const modeNote = mode === 'format_only'
+                        ? ' (ตรวจเฉพาะรูปแบบลิงก์ เนื่องจากแอดมินยังไม่ได้ผูกบัญชี Telegram — ผูกเบอร์แอดมินเพื่อตรวจลิงก์หมดอายุจริงบน Telegram)'
+                        : '';
+                    const delNote = job.deletedCount > 0 ? ` • ลบออกอัตโนมัติแล้ว ${job.deletedCount} กลุ่ม` : '';
+                    job.summaryMessage = `${stoppedEarly ? '⏹ หยุดตรวจแล้ว' : '✅ ตรวจสอบครบแล้ว'} ${job.checked}/${job.total} กลุ่ม — ใช้ได้ ${job.validCount} • เสีย/หมดอายุ ${job.invalidCount}${delNote}${modeNote}`;
+                }
+                job.currentTitle = job.summaryMessage;
+            }
+        })();
+
+        return res.json({
+            success: true,
+            mode,
+            message: mode === 'live'
+                ? `🔎 เริ่มตรวจสอบลิงก์จริงบน Telegram ทั้งหมด ${groups.length} กลุ่มแล้ว${autoDelete ? ' (เปิดโหมดลบลิงก์เสียอัตโนมัติ)' : ''}`
+                : `🔎 แอดมินยังไม่ได้ผูกบัญชี Telegram — เริ่มตรวจเฉพาะรูปแบบลิงก์ทั้งหมด ${groups.length} กลุ่มแล้ว`,
+            status: getAdminStarterCheckPayload()
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 app.post('/api/starter-groups/auto-join/start', authenticateUser, requireActiveLicense, async (req, res) => {
     const userId = req.user.id;
     const uname = (req.user.email || '').split('@')[0];
@@ -5037,6 +5596,9 @@ function handleGracefulShutdown(signal) {
     }
     for (const [, job] of userAutoJoinJobs.entries()) {
         job.isRunning = false;
+    }
+    if (adminStarterCheckJob) {
+        adminStarterCheckJob.isRunning = false;
     }
     setTimeout(() => process.exit(0), 1500);
 }
