@@ -1361,6 +1361,77 @@
             margin-bottom: 14px;
         }
 
+
+        .tg-folder-tabs-bar {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+            padding: 10px 12px;
+            border-radius: 14px;
+            background: var(--surface-sub);
+            border: 1px solid var(--border-strong);
+        }
+        .tg-folder-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            border: 1.5px solid var(--border-strong);
+            background: var(--card-solid);
+            color: var(--text-main);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.18s ease;
+            white-space: nowrap;
+        }
+        .tg-folder-chip:hover {
+            border-color: var(--primary);
+        }
+        .tg-folder-chip.active {
+            background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%);
+            color: #ffffff;
+            border-color: transparent;
+            box-shadow: 0 6px 14px -4px rgba(147, 51, 234, 0.45);
+        }
+        .tg-folder-count {
+            font-size: 10.5px;
+            font-weight: 800;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: rgba(147, 51, 234, 0.14);
+            color: var(--primary);
+        }
+        .tg-folder-chip.active .tg-folder-count {
+            background: rgba(255, 255, 255, 0.24);
+            color: #ffffff;
+        }
+        .tg-folder-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(147, 51, 234, 0.12);
+            color: var(--primary);
+            border: 1px solid rgba(168, 85, 247, 0.25);
+            margin-left: 5px;
+            vertical-align: middle;
+        }
+        .tg-folder-hint {
+            font-size: 11.5px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
         .starter-bulk-textarea:focus {
             border-color: var(--primary);
         }
@@ -2248,7 +2319,7 @@
                 </table>
             </div>
 
-            <!-- ADMIN: จัดการคลังกลุ่มเริ่มต้น (Bulk Import) -->
+            <!-- ADMIN: จัดการคลังกลุ่มเริ่มต้น (Bulk Import & Link Health Cleaner) -->
             <div class="starter-bulk-box">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                     <div>
@@ -2258,11 +2329,45 @@
                     <span id="adminStarterTotalBadge" class="selected-pill">คลังกลุ่ม: 0 กลุ่ม</span>
                 </div>
                 <textarea id="adminStarterBulkInput" class="starter-bulk-textarea" placeholder="ตลาดนัดแม่ค้าออนไลน์ | https://t.me/examplegroup1 | ซื้อขาย | 45K&#10;https://t.me/+AbCdEfGhIjKl&#10;@mypublicgroup"></textarea>
-                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
                     <input type="text" id="adminStarterDefaultCat" class="group-search-box" style="max-width: 220px;" placeholder="หมวดหมู่เริ่มต้น (เช่น ซื้อขาย)" value="ทั่วไป">
                     <button type="button" onclick="adminAddStarterGroups()" id="btnAdminAddStarter" class="btn-primary">➕ เพิ่มเข้าคลังกลุ่มเริ่มต้น</button>
                     <button type="button" onclick="loadAdminStarterGroups()" class="tool-btn">🔄 โหลดคลังกลุ่ม</button>
+                    <button type="button" onclick="adminStartStarterCheck()" id="btnAdminCheckStarter" class="tool-btn" style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(225, 29, 72, 0.14)); border-color: rgba(245, 158, 11, 0.5); color: #b45309;">🔎 ตรวจสอบลิงก์เสีย/หมดอายุ</button>
+                    <button type="button" onclick="adminStopStarterCheck()" id="btnAdminStopCheckStarter" class="btn-reset-queue" style="display: none; padding: 8px 12px;">■ หยุดตรวจสอบ</button>
                 </div>
+                <div style="margin-bottom: 12px;">
+                    <label class="stealth-toggle-chip">
+                        <input type="checkbox" id="adminStarterAutoDeleteToggle">
+                        <span>🧹 ลบลิงก์ที่หมดอายุ/ไม่ถูกต้องออกอัตโนมัติระหว่างตรวจสอบ</span>
+                    </label>
+                </div>
+
+                <!-- กล่องแสดงผลการตรวจสอบลิงก์เสีย/หมดอายุ -->
+                <div id="adminStarterCheckBox" style="display: none; margin-bottom: 12px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid rgba(245, 158, 11, 0.45); background: var(--card-solid);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        <strong style="font-size: 13px;">🔎 สถานะการตรวจสอบลิงก์คลังกลุ่มเริ่มต้น</strong>
+                        <span id="admChkModeBadge" class="status-badge-ok" style="font-size: 11px;">● กำลังตรวจ</span>
+                    </div>
+                    <div class="aj-progress-track">
+                        <div id="admChkProgressFill" class="aj-progress-fill"></div>
+                    </div>
+                    <div style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-bottom: 6px;">
+                        <span>ตรวจแล้ว: <strong id="admChkProgressText">0 / 0</strong></span>
+                        <span style="color: #10b981;">✅ ใช้ได้: <strong id="admChkValid">0</strong></span>
+                        <span style="color: #ef4444;">❌ เสีย/หมดอายุ: <strong id="admChkInvalid">0</strong></span>
+                        <span style="color: var(--primary);">🗑️ ลบออกแล้ว: <strong id="admChkDeleted">0</strong></span>
+                    </div>
+                    <div id="admChkCurrentText" style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px;">-</div>
+                    <div id="admChkInvalidWrap" style="display: none;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                            <span style="font-size: 12px; font-weight: 700; color: #e11d48;">รายการลิงก์ที่หมดอายุ/ไม่ถูกต้อง (<span id="admChkInvalidListCount">0</span> กลุ่ม):</span>
+                            <button type="button" id="btnAdminBulkDeleteInvalid" onclick="adminBulkDeleteInvalidStarter()" class="btn-uncheck-failed" style="padding: 6px 12px; font-size: 12px;">🗑️ ลบลิงก์เสียทั้งหมดออก</button>
+                        </div>
+                        <div id="admChkInvalidList" style="max-height: 170px; overflow-y: auto; border: 1px solid rgba(225, 29, 72, 0.35); border-radius: 10px; background: var(--surface-sub);"></div>
+                    </div>
+                </div>
+
                 <div id="adminStarterListBox" style="max-height: 220px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--card-solid);">
                     <div style="text-align: center; padding: 14px; font-size: 12px; color: var(--text-muted);">ยังไม่มีกลุ่มในคลังเริ่มต้น</div>
                 </div>
@@ -2398,11 +2503,14 @@
                     <input type="search" id="groupSearchInput" class="group-search-box" autocomplete="off" oninput="filterGroups()" placeholder="🔍 ค้นหาชื่อกลุ่ม..." data-app-i18n-ph="grp_search_ph">
                     <button onclick="syncTelegramGroups()" class="tool-btn" data-app-i18n="grp_btn_sync">🔄 ดึงกลุ่มจาก Telegram</button>
                     <button onclick="switchPage('starter')" class="tool-btn" style="background: linear-gradient(135deg, rgba(16,185,129,0.16), rgba(147,51,234,0.14)); border-color: rgba(16,185,129,0.45); color: #059669;" data-app-i18n="grp_btn_starter">🌐 คลังกลุ่มเริ่มต้น + เข้ากลุ่มอัตโนมัติ</button>
-                    <button onclick="toggleAllGroups(true)" class="tool-btn" data-app-i18n="grp_btn_all">เลือกทั้งหมด</button>
-                    <button onclick="toggleAllGroups(false)" class="tool-btn" data-app-i18n="grp_btn_none">ยกเลิกทั้งหมด</button>
+                    <button id="btnToggleAllGroupsTrue" onclick="toggleAllGroups(true)" class="tool-btn" data-app-i18n="grp_btn_all">เลือกทั้งหมด</button>
+                    <button id="btnToggleAllGroupsFalse" onclick="toggleAllGroups(false)" class="tool-btn" data-app-i18n="grp_btn_none">ยกเลิกทั้งหมด</button>
                     <button onclick="uncheckFailedGroups()" id="btnGroupsUncheckFailed" class="tool-btn" style="color: #e11d48; border-color: rgba(225, 29, 72, 0.4);" data-app-i18n="grp_btn_clean">🧹 ติ๊กกลุ่มส่งไม่ได้ออก</button>
                 </div>
             </div>
+
+            <!-- แถบโฟลเดอร์แยกแชทที่ดึงมาจากแอป Telegram ของบัญชีนี้ -->
+            <div id="groupFolderTabsRow" class="tg-folder-tabs-bar" style="display: none;"></div>
 
             <div id="groupsList" style="max-height: 430px; overflow-y: auto;">
                 <div class="empty-dashed-box">
@@ -3369,7 +3477,10 @@
             currentUser = null;
             hasActiveLicense = false;
             allGroupsCache = [];
+            groupFoldersCache = [];
+            activeGroupFolderId = 'ALL';
             linkedAccountsCount = 0;
+            renderGroupFolderTabs();
             updateSelectedCounter();
             const accBadge = document.getElementById('groupsActiveAccountBadge');
             if (accBadge) accBadge.style.display = 'none';
@@ -4000,6 +4111,7 @@
                     throw new Error(result.error || 'สลับบัญชีไม่สำเร็จ');
                 }
 
+                activeGroupFolderId = 'ALL';
                 showToastNotification(result.message);
                 await Promise.all([loadUserAccounts(), loadUserGroups(), fetchQueueStatus(), fetchFailedGroupsSummary()]);
                 if (result.needsSync) {
@@ -4048,11 +4160,17 @@
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
                 allGroupsCache = [];
+                groupFoldersCache = [];
+                activeGroupFolderId = 'ALL';
+                renderGroupFolderTabs();
                 updateSelectedCounter();
                 alert(result.message);
                 await Promise.all([loadUserAccounts(), loadUserGroups()]);
             } catch (e) { alert(e.message || 'เกิดข้อผิดพลาดในการตัดการเชื่อมต่อ'); }
         }
+
+        let groupFoldersCache = [];
+        let activeGroupFolderId = 'ALL';
 
         function updateSelectedCounter() {
             const selectedCount = allGroupsCache.filter(g => g.is_selected === true).length;
@@ -4061,6 +4179,120 @@
             document.getElementById('sidebarGroupCount').innerText = `${selectedCount}/${totalCount} กลุ่ม`;
             const accPill = document.getElementById('activeAccSelectedPill');
             if (accPill) accPill.innerText = `☑️ ติ๊กกลุ่มของเบอร์นี้ไว้ ${selectedCount} / ${totalCount} กลุ่ม`;
+        }
+
+        function getFilteredGroupsList() {
+            const keyword = (document.getElementById('groupSearchInput')?.value || '').trim().toLowerCase();
+            return (allGroupsCache || []).filter(g => {
+                const gFolders = Array.isArray(g.folders) ? g.folders : [];
+                if (activeGroupFolderId === 'UNFOLDERED') {
+                    if (gFolders.length > 0) return false;
+                } else if (activeGroupFolderId !== 'ALL') {
+                    if (!gFolders.some(f => String(f.id) === String(activeGroupFolderId))) return false;
+                }
+                if (!keyword) return true;
+                const matchName = (g.group_name || '').toLowerCase().includes(keyword);
+                const matchFolder = gFolders.some(f => (f.title || '').toLowerCase().includes(keyword));
+                return matchName || matchFolder;
+            });
+        }
+
+        function updateFolderToggleButtons() {
+            const btnAll = document.getElementById('btnToggleAllGroupsTrue');
+            const btnNone = document.getElementById('btnToggleAllGroupsFalse');
+            if (!btnAll || !btnNone) return;
+            const kw = (document.getElementById('groupSearchInput')?.value || '').trim();
+            if (activeGroupFolderId !== 'ALL') {
+                btnAll.innerText = '☑️ เลือกทั้งโฟลเดอร์นี้';
+                btnNone.innerText = '⬜ ยกเลิกทั้งโฟลเดอร์นี้';
+            } else if (kw) {
+                btnAll.innerText = '☑️ เลือกที่ค้นพบ';
+                btnNone.innerText = '⬜ ยกเลิกที่ค้นพบ';
+            } else {
+                btnAll.innerText = appT('grp_btn_all');
+                btnNone.innerText = appT('grp_btn_none');
+            }
+        }
+
+        function renderGroupFolderTabs() {
+            const row = document.getElementById('groupFolderTabsRow');
+            if (!row) return;
+
+            if (!allGroupsCache || allGroupsCache.length === 0) {
+                row.style.display = 'none';
+                row.innerHTML = '';
+                updateFolderToggleButtons();
+                return;
+            }
+
+            const folderCounts = new Map();
+            let unfolderedTotal = 0;
+            let unfolderedSelected = 0;
+
+            for (const g of allGroupsCache) {
+                const gFolders = Array.isArray(g.folders) ? g.folders : [];
+                if (gFolders.length === 0) {
+                    unfolderedTotal++;
+                    if (g.is_selected) unfolderedSelected++;
+                } else {
+                    for (const f of gFolders) {
+                        const fid = String(f.id);
+                        if (!folderCounts.has(fid)) {
+                            folderCounts.set(fid, { total: 0, selected: 0 });
+                        }
+                        const stat = folderCounts.get(fid);
+                        stat.total++;
+                        if (g.is_selected) stat.selected++;
+                    }
+                }
+            }
+
+            if (!groupFoldersCache || groupFoldersCache.length === 0) {
+                row.style.display = 'flex';
+                row.innerHTML = `<div class="tg-folder-hint"><span>📂 หากคุณแยกโฟลเดอร์แชทไว้ในแอป Telegram กดปุ่ม <strong>🔄 ดึงกลุ่มจาก Telegram</strong> เพื่อนำโฟลเดอร์ของบัญชีนี้เข้ามาด้วยได้เลย</span></div>`;
+                activeGroupFolderId = 'ALL';
+                updateFolderToggleButtons();
+                return;
+            }
+
+            const totalAll = allGroupsCache.length;
+            const selAll = allGroupsCache.filter(g => g.is_selected).length;
+            const chips = [];
+
+            chips.push(`<button type="button" class="tg-folder-chip ${activeGroupFolderId === 'ALL' ? 'active' : ''}" onclick="selectGroupFolder('ALL')">
+                <span>📁 ทั้งหมด</span>
+                <span class="tg-folder-count">${selAll}/${totalAll}</span>
+            </button>`);
+
+            groupFoldersCache.forEach(f => {
+                const fid = String(f.id);
+                const jsSafeId = fid.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                const stat = folderCounts.get(fid) || { total: f.totalCount || 0, selected: f.selectedCount || 0 };
+                if (stat.total <= 0) return;
+                const icon = f.emoticon ? `${escapeTickerHtml(f.emoticon)} ` : '📂 ';
+                chips.push(`<button type="button" class="tg-folder-chip ${activeGroupFolderId === fid ? 'active' : ''}" onclick="selectGroupFolder('${jsSafeId}')">
+                    <span translate="no">${icon}${escapeTickerHtml(f.title)}</span>
+                    <span class="tg-folder-count">${stat.selected}/${stat.total}</span>
+                </button>`);
+            });
+
+            if (unfolderedTotal > 0) {
+                chips.push(`<button type="button" class="tg-folder-chip ${activeGroupFolderId === 'UNFOLDERED' ? 'active' : ''}" onclick="selectGroupFolder('UNFOLDERED')">
+                    <span>📄 นอกโฟลเดอร์</span>
+                    <span class="tg-folder-count">${unfolderedSelected}/${unfolderedTotal}</span>
+                </button>`);
+            }
+
+            row.style.display = 'flex';
+            row.innerHTML = chips.join('');
+            updateFolderToggleButtons();
+        }
+
+        function selectGroupFolder(folderId) {
+            tgHaptic('light');
+            activeGroupFolderId = String(folderId || 'ALL');
+            renderGroupFolderTabs();
+            filterGroups();
         }
 
         async function loadUserGroups() {
@@ -4074,24 +4306,41 @@
 
                 if (!result.activeAccount) {
                     allGroupsCache = [];
+                    groupFoldersCache = [];
+                    activeGroupFolderId = 'ALL';
                     if (accBadge) accBadge.style.display = 'none';
+                    renderGroupFolderTabs();
                     updateSelectedCounter();
                     renderGroups([]);
                     return;
                 }
 
+                groupFoldersCache = Array.isArray(result.folders) ? result.folders : [];
+                if (
+                    activeGroupFolderId !== 'ALL' &&
+                    activeGroupFolderId !== 'UNFOLDERED' &&
+                    !groupFoldersCache.some(f => String(f.id) === String(activeGroupFolderId))
+                ) {
+                    activeGroupFolderId = 'ALL';
+                }
+
                 if (accBadge) {
                     accBadge.style.display = 'inline-block';
-                    accBadge.innerText = `📱 เฉพาะกลุ่มของบัญชีที่ล็อกอินอยู่: ${result.activeAccount.first_name || 'Telegram'} (${result.activeAccount.phone})`;
+                    const fText = groupFoldersCache.length > 0 ? ` • 📂 ${groupFoldersCache.length} โฟลเดอร์ Telegram` : '';
+                    accBadge.innerText = `📱 เฉพาะกลุ่มของบัญชีที่ล็อกอินอยู่: ${result.activeAccount.first_name || 'Telegram'} (${result.activeAccount.phone})${fText}`;
                 }
 
                 allGroupsCache = result.groups || [];
+                renderGroupFolderTabs();
                 updateSelectedCounter();
-                renderGroups(allGroupsCache);
+                filterGroups();
             } catch (e) {
                 console.error('loadUserGroups error:', e);
                 const { data: groups } = await supabaseClient.from('groups').select('*').eq('user_id', currentUser.id).order('group_name', { ascending: true });
                 allGroupsCache = groups || [];
+                groupFoldersCache = [];
+                activeGroupFolderId = 'ALL';
+                renderGroupFolderTabs();
                 updateSelectedCounter();
                 renderGroups(allGroupsCache);
             }
@@ -4099,13 +4348,26 @@
 
         function renderGroups(groups) {
             const list = document.getElementById('groupsList');
-            if (!groups || groups.length === 0) { list.innerHTML = `<div class="empty-dashed-box">ยังไม่มีรายการกลุ่ม กรุณากด "ดึงกลุ่มจาก Telegram"</div>`; return; }
-            list.innerHTML = groups.map(g => `<div class="group-row"><label style="display: flex; align-items: center; gap: 12px; font-size: 13.5px; font-weight: 500; cursor: pointer; flex: 1;"><input type="checkbox" ${g.is_selected ? 'checked' : ''} onchange="toggleGroup('${g.id}', '${g.group_id}', this.checked, this)"><span translate="no" style="word-break: break-word;">${g.group_name}</span></label><span class="group-id-text" style="font-size: 11px; color: var(--text-muted);">ID: ${g.group_id}</span></div>`).join('');
+            if (!groups || groups.length === 0) {
+                const emptyText = allGroupsCache.length > 0
+                    ? 'ไม่พบกลุ่มในโฟลเดอร์หรือคำค้นหานี้'
+                    : 'ยังไม่มีรายการกลุ่ม กรุณากด "ดึงกลุ่มจาก Telegram"';
+                list.innerHTML = `<div class="empty-dashed-box">${emptyText}</div>`;
+                return;
+            }
+            list.innerHTML = groups.map(g => {
+                const gFolders = Array.isArray(g.folders) ? g.folders : [];
+                const folderBadgesHtml = gFolders.map(f => {
+                    const icon = f.emoticon ? `${escapeTickerHtml(f.emoticon)} ` : '📂 ';
+                    return `<span translate="no" class="tg-folder-badge">${icon}${escapeTickerHtml(f.title)}</span>`;
+                }).join('');
+                return `<div class="group-row"><label style="display: flex; align-items: center; gap: 12px; font-size: 13.5px; font-weight: 500; cursor: pointer; flex: 1;"><input type="checkbox" ${g.is_selected ? 'checked' : ''} onchange="toggleGroup('${g.id}', '${g.group_id}', this.checked, this)"><span style="word-break: break-word;"><span translate="no">${escapeTickerHtml(g.group_name)}</span>${folderBadgesHtml}</span></label><span class="group-id-text" style="font-size: 11px; color: var(--text-muted);">ID: ${g.group_id}</span></div>`;
+            }).join('');
         }
 
         function filterGroups() {
-            const keyword = document.getElementById('groupSearchInput').value.toLowerCase();
-            renderGroups(allGroupsCache.filter(g => (g.group_name || '').toLowerCase().includes(keyword)));
+            updateFolderToggleButtons();
+            renderGroups(getFilteredGroupsList());
         }
 
         async function loadSavedMessagePreview() {
@@ -4141,6 +4403,7 @@
                 if (adminSec && adminSec.style.display !== 'none') {
                     adminPollTick++;
                     if (adminPollTick % 2 === 0) loadAdminUsers(true);
+                    if (adminStarterCheckWasRunning) fetchAdminStarterCheckStatus();
                 }
             }, 3000);
         }
@@ -4504,16 +4767,31 @@
                 const item = allGroupsCache.find(g => g.group_id === group_id || g.id === id);
                 if (item) item.is_selected = is_selected;
                 updateSelectedCounter();
+                renderGroupFolderTabs();
             } catch (e) { if (checkboxEl) checkboxEl.checked = !is_selected; alert('บันทึกการเลือกกลุ่มไม่สำเร็จ: ' + e.message); }
         }
 
         async function toggleAllGroups(is_selected) {
             try {
+                const kw = (document.getElementById('groupSearchInput')?.value || '').trim();
+                const isScoped = (activeGroupFolderId !== 'ALL') || Boolean(kw);
+                const payload = { is_selected };
+
+                if (isScoped) {
+                    const visible = getFilteredGroupsList();
+                    if (visible.length === 0) return;
+                    payload.group_ids = visible.map(g => String(g.group_id));
+                }
+
                 const headers = await getAuthHeader();
-                const res = await fetch(`${BACKEND_URL}/api/groups/toggle-all`, { method: 'POST', headers, body: JSON.stringify({ is_selected }) });
+                const res = await fetch(`${BACKEND_URL}/api/groups/toggle-all`, { method: 'POST', headers, body: JSON.stringify(payload) });
                 const result = await res.json();
                 if (!result.success) throw new Error(result.error);
                 await loadUserGroups();
+                if (isScoped) {
+                    const label = is_selected ? '☑️ เลือก' : '⬜ ยกเลิก';
+                    showToastNotification(`${label}กลุ่มในมุมมองนี้เรียบร้อย (${payload.group_ids.length} กลุ่ม)`);
+                }
             } catch (e) { alert('เกิดข้อผิดพลาด: ' + e.message); }
         }
 
@@ -5197,6 +5475,9 @@
         }
 
         // ================= ADMIN STARTER GROUPS MANAGER =================
+        let adminStarterCheckWasRunning = false;
+        let adminStarterInvalidCache = [];
+
         async function loadAdminStarterGroups() {
             const box = document.getElementById('adminStarterListBox');
             const badge = document.getElementById('adminStarterTotalBadge');
@@ -5207,22 +5488,189 @@
                 if (!result.success) return;
                 const list = result.groups || [];
                 if (badge) badge.innerText = `คลังกลุ่ม: ${list.length} กลุ่ม`;
-                if (!box) return;
-                if (list.length === 0) {
-                    box.innerHTML = `<div style="text-align:center; padding:14px; font-size:12px; color:var(--text-muted);">ยังไม่มีกลุ่มในคลังเริ่มต้น — วางลิงก์ด้านบนแล้วกดเพิ่มได้เลย</div>`;
-                    return;
+                if (box) {
+                    if (list.length === 0) {
+                        box.innerHTML = `<div style="text-align:center; padding:14px; font-size:12px; color:var(--text-muted);">ยังไม่มีกลุ่มในคลังเริ่มต้น — วางลิงก์ด้านบนแล้วกดเพิ่มได้เลย</div>`;
+                    } else {
+                        box.innerHTML = list.map(g => `
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--border-color); font-size:12px;">
+                                <div style="min-width:0; flex:1;">
+                                    <strong translate="no">${escapeTickerHtml(g.title)}</strong>
+                                    <span class="starter-cat-badge">${escapeTickerHtml(g.category || 'ทั่วไป')}</span>
+                                    <div translate="no" style="font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeTickerHtml(g.invite_link)}</div>
+                                </div>
+                                <button type="button" class="btn-grant btn-delete-user" onclick="adminDeleteStarterGroup('${g.id}')">🗑️ ลบ</button>
+                            </div>
+                        `).join('');
+                    }
                 }
-                box.innerHTML = list.map(g => `
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--border-color); font-size:12px;">
-                        <div style="min-width:0; flex:1;">
-                            <strong translate="no">${escapeTickerHtml(g.title)}</strong>
-                            <span class="starter-cat-badge">${escapeTickerHtml(g.category || 'ทั่วไป')}</span>
-                            <div translate="no" style="font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeTickerHtml(g.invite_link)}</div>
-                        </div>
-                        <button type="button" class="btn-grant btn-delete-user" onclick="adminDeleteStarterGroup('${g.id}')">🗑️ ลบ</button>
-                    </div>
-                `).join('');
+                fetchAdminStarterCheckStatus();
             } catch (e) {}
+        }
+
+        function applyAdminStarterCheckUI(st) {
+            if (!st) return;
+            const box = document.getElementById('adminStarterCheckBox');
+            const startBtn = document.getElementById('btnAdminCheckStarter');
+            const stopBtn = document.getElementById('btnAdminStopCheckStarter');
+            const modeBadge = document.getElementById('admChkModeBadge');
+            const fillEl = document.getElementById('admChkProgressFill');
+            const invalidWrap = document.getElementById('admChkInvalidWrap');
+            const invalidListEl = document.getElementById('admChkInvalidList');
+            const bulkDelBtn = document.getElementById('btnAdminBulkDeleteInvalid');
+
+            const hasData = st.isRunning || (st.total || 0) > 0;
+            if (box) box.style.display = hasData ? 'block' : 'none';
+            if (startBtn) {
+                startBtn.disabled = Boolean(st.isRunning);
+                startBtn.style.display = st.isRunning ? 'none' : 'inline-block';
+            }
+            if (stopBtn) stopBtn.style.display = st.isRunning ? 'inline-block' : 'none';
+
+            const total = st.total || 0;
+            const checked = st.checked || 0;
+            const pct = total > 0 ? Math.min(100, Math.round((checked / total) * 100)) : 0;
+
+            const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+            setTxt('admChkProgressText', `${checked} / ${total}`);
+            setTxt('admChkValid', st.validCount || 0);
+            setTxt('admChkInvalid', st.invalidCount || 0);
+            setTxt('admChkDeleted', st.deletedCount || 0);
+            setTxt('admChkCurrentText', st.currentTitle || st.summaryMessage || '-');
+
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            if (modeBadge) {
+                if (st.isRunning) {
+                    modeBadge.innerText = st.mode === 'live' ? `● กำลังสแกนสด (${pct}%)` : `● ตรวจรูปแบบ (${pct}%)`;
+                    modeBadge.style.background = 'rgba(245, 158, 11, 0.16)';
+                    modeBadge.style.color = '#d97706';
+                } else {
+                    modeBadge.innerText = st.mode === 'live' ? '✓ สแกน Telegram เสร็จแล้ว' : '✓ ตรวจรูปแบบเสร็จแล้ว';
+                    modeBadge.style.background = 'rgba(16, 185, 129, 0.16)';
+                    modeBadge.style.color = '#059669';
+                }
+            }
+
+            adminStarterInvalidCache = Array.isArray(st.invalidItems) ? st.invalidItems : [];
+            if (invalidWrap && invalidListEl) {
+                if (adminStarterInvalidCache.length > 0) {
+                    invalidWrap.style.display = 'block';
+                    setTxt('admChkInvalidListCount', adminStarterInvalidCache.length.toString());
+                    if (bulkDelBtn) bulkDelBtn.innerText = `🗑️ ลบลิงก์เสียทั้งหมดออก (${adminStarterInvalidCache.length} กลุ่ม)`;
+                    invalidListEl.innerHTML = adminStarterInvalidCache.map(it => `
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid var(--border-color); font-size:11.5px;">
+                            <div style="min-width:0; flex:1;">
+                                <strong translate="no" style="color:#e11d48;">❌ ${escapeTickerHtml(it.title)}</strong>
+                                <div translate="no" style="font-size:10.5px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeTickerHtml(it.invite_link)}</div>
+                                <div style="font-size:11px; color:#b45309; font-weight:600;">สาเหตุ: ${escapeTickerHtml(it.reason)}</div>
+                            </div>
+                            <button type="button" class="btn-grant btn-delete-user" onclick="adminDeleteSingleInvalidStarter('${it.id}')">🗑️ ลบ</button>
+                        </div>
+                    `).join('');
+                } else {
+                    invalidWrap.style.display = 'none';
+                    invalidListEl.innerHTML = '';
+                }
+            }
+
+            if (adminStarterCheckWasRunning && !st.isRunning) {
+                loadAdminStarterGroups();
+                if (st.summaryMessage) showToastNotification(st.summaryMessage);
+            }
+            adminStarterCheckWasRunning = Boolean(st.isRunning);
+        }
+
+        async function fetchAdminStarterCheckStatus() {
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups/check/status`, { headers });
+                const result = await res.json();
+                if (result.success && result.status) {
+                    applyAdminStarterCheckUI(result.status);
+                }
+            } catch (e) {}
+        }
+
+        async function adminStartStarterCheck() {
+            const autoDelete = Boolean(document.getElementById('adminStarterAutoDeleteToggle')?.checked);
+            const warnMsg = autoDelete
+                ? 'ยืนยันตรวจสอบลิงก์ทั้งหมดในคลังกลุ่มเริ่มต้นและ "ลบลิงก์ที่หมดอายุ/ไม่ถูกต้องออกอัตโนมัติ" ทันทีใช่หรือไม่?'
+                : 'ยืนยันเริ่มตรวจสอบลิงก์ที่หมดอายุหรือไม่ถูกต้องในคลังกลุ่มเริ่มต้นทั้งหมดใช่หรือไม่?\n(หลังตรวจเสร็จจะแสดงรายชื่อลิงก์เสียให้กดลบได้ในคลิกเดียว)';
+            if (!confirm(warnMsg)) return;
+
+            const btn = document.getElementById('btnAdminCheckStarter');
+            if (btn) { btn.disabled = true; btn.innerText = '⏳ กำลังเริ่มตรวจ...'; }
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups/check/start`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ autoDelete })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error || 'เริ่มตรวจสอบไม่สำเร็จ');
+                showToastNotification(result.message);
+                adminStarterCheckWasRunning = true;
+                if (result.status) applyAdminStarterCheckUI(result.status);
+                else await fetchAdminStarterCheckStatus();
+            } catch (e) {
+                alert('⚠️ ' + e.message);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = '🔎 ตรวจสอบลิงก์เสีย/หมดอายุ';
+                }
+            }
+        }
+
+        async function adminStopStarterCheck() {
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups/check/stop`, { method: 'POST', headers });
+                const result = await res.json();
+                if (result.message) showToastNotification(result.message);
+                if (result.status) applyAdminStarterCheckUI(result.status);
+            } catch (e) { alert(e.message); }
+        }
+
+        async function adminBulkDeleteInvalidStarter() {
+            const ids = adminStarterInvalidCache.map(it => it.id).filter(Boolean);
+            if (ids.length === 0) return alert('ไม่มีลิงก์เสียค้างอยู่ในรายการครับ');
+            if (!confirm(`ยืนยันลบลิงก์ที่หมดอายุ/ไม่ถูกต้องทั้งหมด ${ids.length} กลุ่มออกจากคลังเริ่มต้นใช่หรือไม่?`)) return;
+
+            const btn = document.getElementById('btnAdminBulkDeleteInvalid');
+            if (btn) { btn.disabled = true; btn.innerText = '⏳ กำลังลบ...'; }
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups/bulk-delete`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ ids })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+                showToastNotification(result.message);
+                await loadAdminStarterGroups();
+            } catch (e) {
+                alert('ลบลิงก์เสียไม่สำเร็จ: ' + e.message);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function adminDeleteSingleInvalidStarter(id) {
+            try {
+                const headers = await getAuthHeader();
+                const res = await fetch(`${BACKEND_URL}/api/admin/starter-groups/bulk-delete`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ ids: [id] })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.error);
+                showToastNotification(result.message);
+                await loadAdminStarterGroups();
+            } catch (e) { alert(e.message); }
         }
 
         async function adminAddStarterGroups() {
